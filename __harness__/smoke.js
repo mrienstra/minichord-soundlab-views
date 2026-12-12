@@ -65,6 +65,24 @@ f.onload = () => setTimeout(() => {
     (orderBtns.find(b => b.textContent === "Fifths") || { click() {} }).click();
     out.circleOrderMoves = !!gBefore && gNode() !== gBefore;
     (orderBtns.find(b => b.textContent === "Chromatic") || { click() {} }).click();   // leave the saved pref as found
+    // focus view: in with the button, a part hidden from the bar, out with Escape
+    const shown = sel => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0; };
+    try {
+      d.querySelector(".focus-btn").click();
+      out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".play-focus-bar") && shown(".dm-grid") && shown(".circle-panel");
+      const padsBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Pads & harp");
+      padsBtn.click();
+      out.focusHidesPads = !shown(".dm-grid") && shown(".dm-ro-wrap") && padsBtn.getAttribute("aria-pressed") === "false";
+      padsBtn.click();   // leave the saved pref as found
+      const term = d.querySelector("#middle-content [data-term]");   // a glossary popover open: Escape closes it, not focus
+      if (term) {
+        term.click();
+        d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        out.focusKeptForGloss = shown(".play-focus-bar");
+      } else out.focusKeptForGloss = "no glossary term in the Play column";
+      d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.focusOut = shown(".topbar") && shown("#left") && !shown(".play-focus-bar") && shown(".dm-grid");
+    } catch (e) { out.focusError = String(e); }
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
     out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0;   // staff + circle are Play-only
@@ -110,6 +128,10 @@ function serve() {
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
+        ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
+        ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
+        ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
+        ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
         ["staff and circle hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
         ["graph canvases sized", r.canvases > 0, r.canvases],
         ["a graph painted pixels", r.painted === true, r.painted],

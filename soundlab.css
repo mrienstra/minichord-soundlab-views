@@ -2154,6 +2154,58 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
 .play-views > .staff-panel { flex: 2 1 15rem; min-width: 0; }
 .play-views > .circle-panel { flex: 1 1 9rem; min-width: 0; max-width: 18rem; }
 
+/* ---- focus view (body.play-focus): Play with only the parts the player picks
+   No header, side columns, section headings, captions, rhythm blurb or rhythm
+   settings; the middle column takes the whole width. The notices over the
+   mirror stay: they explain why it is greyed out. Rules are anchored on
+   #middle-content where they must out-rank the Play layout's own (an id). */
+.play-head-actions { display: inline-flex; align-items: center; gap: 6px; }
+body.play-focus .topbar,
+body.play-focus #left,
+body.play-focus #right,
+body.play-focus #middle-content > .play-mirror-head,
+body.play-focus #middle-content .dm-caption,
+body.play-focus #middle-content > .play-sep,
+body.play-focus #middle-content .play-rhythm-head,
+body.play-focus #middle-content .play-rhythm-wrap .group-blurb,
+body.play-focus #middle-content .play-rhythm-side { display: none; }
+/* (html body… out-ranks html[data-text=…] .layout.devicemap, the text-size columns) */
+html body.play-focus .layout.devicemap { grid-template-columns: minmax(0, 1fr); max-width: none; }
+body.play-focus #middle { grid-column: 1; }
+/* the mirror sizes to its content rather than growing to fill the column (as
+   Play has it), so the parts below it keep their room and hiding the pads
+   leaves no gap */
+body.play-focus #middle-content > .devicemap-root { flex: 0 0 auto; }
+body.play-focus.focus-no-readout #middle-content .dm-ro-wrap,
+body.play-focus.focus-no-pads #middle-content .dm-sharp-row,
+body.play-focus.focus-no-pads #middle-content .dm-grid,
+body.play-focus.focus-no-pads #middle-content .dm-harp,
+body.play-focus.focus-no-rhythm #middle-content > .play-rhythm-wrap { display: none; }
+/* with the width, the staff and circle would scale past the screen's height:
+   cap them by height so the default set (all five parts) fits one screen */
+body.play-focus .play-views > .circle-panel { max-width: 28rem; }
+body.play-focus .staff-svg { max-height: 26vh; }
+body.play-focus .circle-svg { max-height: 30vh; }
+
+/* the bar: first in the column, right-aligned, and sticky so it stays in reach
+   when the column scrolls. It takes its own room, so it never covers a part,
+   and wraps on a narrow screen. Quiet until pointed at or tabbed into. */
+.play-focus-bar { display: none; }
+body.play-focus #middle-content > .play-focus-bar {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px;
+  align-self: flex-end; width: fit-content; max-width: 100%; margin: 0 0 0.4rem auto;
+  padding: 5px 6px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
+  opacity: 0.75; transition: opacity 0.15s;
+}
+body.play-focus #middle-content > .play-focus-bar:hover,
+body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
+@media (hover: none) { body.play-focus #middle-content > .play-focus-bar { opacity: 1; } }
+.play-focus-bar .pfb-label { font-size: 0.68rem; color: var(--text-dim); margin: 0 2px; }
+.play-focus-bar .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
+.play-focus-bar .mini-btn { min-height: 24px; }
+
 /* ---- live pitch circle ----------------------------------------------------
    Twelve dots round a clock face (circle.js). Chord voices fill their dot and
    join into a shape, harp strings ring theirs with a dashed outline, the

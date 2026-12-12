@@ -28,6 +28,8 @@ window.Prefs = (function () {
     staffShow: { def: "on",      ok: v => v === "on" || v === "off" },
     // whether the pitch-class circle is shown beside the staff
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
+    // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)
+    focusHide: { def: [],        ok: v => Array.isArray(v) && v.every(x => ["readout", "pads", "rhythm"].includes(x)) },
     // the pitch circle's order: a semitone per hour, or a fifth per hour
     circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" },
     // names the player has given their own banks. The device has no room for

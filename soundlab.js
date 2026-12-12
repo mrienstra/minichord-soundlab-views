@@ -182,6 +182,97 @@
     if (circleView) circleView.setKey(patch[35] || 0);
     updateEdoNotice();
   };
+  /* ---- focus view: Play with nothing but the parts the player picks ---------
+   * No header, no side columns, no section headings or rhythm settings, just
+   * the mirror's chord name, its pads and harp, the staff, the pitch circle and
+   * the rhythm steps, each one shown or hidden from a small floating bar.
+   * The staff and the circle keep their own show prefs (one switch each,
+   * wherever it is flipped); the other three are focus-only (focusHide). Being
+   * in focus is not saved: every visit starts in the full Play view. */
+  let playFocus = false;
+  let focusBarEl = null;
+  let focusSyncs = [];   // refreshers for the bar's toggles
+  const FOCUS_PARTS = ["readout", "pads", "rhythm"];
+  function applyFocusHide() {
+    const hide = Prefs.get("focusHide");
+    FOCUS_PARTS.forEach(p => document.body.classList.toggle("focus-no-" + p, hide.includes(p)));
+    focusSyncs.forEach(f => f());
+  }
+  // `refocus: false` when the caller moves focus itself (a view switch hides the Focus button)
+  function setPlayFocus(on, opts) {
+    on = !!on;
+    if (on === playFocus) return;
+    const refocus = !opts || opts.refocus !== false;
+    if (on && activeViewId !== "play") setActiveView("play");
+    playFocus = on;
+    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); }   // first in the column (render may have rebuilt it)
+    document.body.classList.toggle("play-focus", on);
+    applyFocusHide();
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    if (refocus && on && focusBarEl) { const first = focusBarEl.querySelector("button"); if (first) first.focus(); }
+    else if (refocus && !on) { const b = document.querySelector(".focus-btn"); if (b) b.focus(); }
+    announce(on ? "Focus view. Escape to leave." : "Full Play view.");
+  }
+  function buildFocusBar() {
+    if (focusBarEl) return;
+    focusBarEl = document.createElement("div");
+    focusBarEl.className = "play-focus-bar";
+    focusBarEl.setAttribute("role", "group");
+    focusBarEl.setAttribute("aria-label", "Focus view: choose what to show");
+    const lab = document.createElement("span");
+    lab.className = "pfb-label";
+    lab.textContent = "Show";
+    focusBarEl.appendChild(lab);
+    const hidePart = id => ({
+      on: () => !Prefs.get("focusHide").includes(id),
+      flip: () => {
+        const hide = Prefs.get("focusHide");
+        Prefs.set("focusHide", hide.includes(id) ? hide.filter(x => x !== id) : hide.concat(id));
+      },
+    });
+    const showPref = key => ({ on: () => Prefs.get(key) !== "off", flip: () => Prefs.set(key, Prefs.get(key) === "off" ? "on" : "off") });
+    [
+      { label: "Chord name", part: hidePart("readout") },
+      { label: "Pads & harp", part: hidePart("pads") },
+      { label: "Notation", part: showPref("staffShow") },
+      { label: "Pitch circle", part: showPref("circleShow") },
+      { label: "Rhythm", part: hidePart("rhythm") },
+    ].forEach(({ label, part }) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "seg-btn";
+      b.textContent = label;
+      b.addEventListener("click", part.flip);
+      const sync = () => { const on = part.on(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); };
+      focusSyncs.push(sync);
+      sync();
+      focusBarEl.appendChild(b);
+    });
+    if (document.fullscreenEnabled) {
+      const fs = document.createElement("button");
+      fs.type = "button";
+      fs.className = "mini-btn pfb-full";
+      const syncFs = () => { fs.textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; };
+      fs.addEventListener("click", () => {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else document.documentElement.requestFullscreen().catch(() => {});
+      });
+      document.addEventListener("fullscreenchange", syncFs);
+      syncFs();
+      focusBarEl.appendChild(fs);
+    }
+    const exit = document.createElement("button");
+    exit.type = "button";
+    exit.className = "mini-btn pfb-exit";
+    exit.textContent = "Exit";
+    exit.title = "Back to the full Play view (Esc)";
+    exit.addEventListener("click", () => setPlayFocus(false));
+    focusBarEl.appendChild(exit);
+  }
+  Prefs.subscribe("focusHide", applyFocusHide);
+  Prefs.subscribe("staffShow", () => focusSyncs.forEach(f => f()));
+  Prefs.subscribe("circleShow", () => focusSyncs.forEach(f => f()));
+
   // the pitch circle names the chord the mirror's readout names, and rings its root
   function syncCircleChord() {
     if (!circleView || !deviceMap || !deviceMap.readoutChord) return;
@@ -289,7 +380,16 @@
       const mh = document.createElement("h2");
       mh.className = "panel-label";
       mh.textContent = "Chords & harp";
-      mirrorHead.append(mh, midiRec.makeButton());   // the mirror's own caption explains the rest (it's state-aware)
+      const focusBtn = document.createElement("button");
+      focusBtn.type = "button";
+      focusBtn.className = "mini-btn focus-btn";
+      focusBtn.textContent = "Focus";
+      focusBtn.title = "Show only what you choose: no header, side panels or rhythm settings (Esc to leave)";
+      focusBtn.addEventListener("click", () => setPlayFocus(true));
+      const headActions = document.createElement("span");
+      headActions.className = "play-head-actions";
+      headActions.append(focusBtn, midiRec.makeButton());
+      mirrorHead.append(mh, headActions);   // the mirror's own caption explains the rest (it's state-aware)
       middleRoot.appendChild(mirrorHead);
 
       // single-port mode breaks the mirror (harp notes arrive on the chord
@@ -1264,6 +1364,7 @@
   }
 
   function setActiveView(id) {
+    if (id !== "play" && playFocus) setPlayFocus(false, { refocus: false });   // focus is a way of showing Play
     if (id === activeViewId) return;
     const prev = VIEWS.find(v => v.id === activeViewId);
     const next = VIEWS.find(v => v.id === id) || VIEWS[0];
@@ -7026,19 +7127,23 @@
     const i = groups.findIndex(g => g.id === activeGroupId);
     setActiveGroup(groups[((i < 0 ? 0 : i) + d + groups.length) % groups.length].id);
   }
+  // shortcuts for controls the focus view hides (the presets panel, the topbar's
+  // popups, save) leave focus first, so what they open is on screen
+  const leavingFocus = fn => () => { setPlayFocus(false); fn(); };
   if (window.Hotkeys) window.Hotkeys.register([
     { id: "view-play",      group: "Views", label: "Go to Play",      def: "1", run: () => setActiveView("play") },
     { id: "view-customize", group: "Views", label: "Go to Customize", def: "2", run: () => setActiveView("customize") },
     { id: "view-about",     group: "Views", label: "Go to About",     def: "3", run: () => setActiveView("about") },
+    { id: "play-focus",     group: "Views", label: "Focus view (Play, just the parts you pick)", def: "F", run: () => setPlayFocus(!playFocus) },
     { id: "tab-prev",    group: "Navigate", label: "Previous settings tab", def: "[", run: () => stepGroup(-1) },
     { id: "tab-next",    group: "Navigate", label: "Next settings tab",     def: "]", run: () => stepGroup(1) },
     { id: "domain-prev", group: "Navigate", label: "Previous section",      def: "{", run: () => stepDomain(-1) },
     { id: "domain-next", group: "Navigate", label: "Next section",          def: "}", run: () => stepDomain(1) },
-    { id: "presets", group: "Panels", label: "Open presets",          def: "B", run: () => { if (presetTrigger) presetTrigger.click(); } },
-    { id: "prefs",   group: "Panels", label: "Preferences",           def: "P", run: () => { if (prefsBtn) prefsBtn.click(); } },
-    { id: "a11y",    group: "Panels", label: "Accessibility options", def: "A", run: () => { if (a11yBtn) a11yBtn.click(); } },
-    { id: "hotkeys", group: "Panels", label: "Shortcut editor",       def: "K", run: () => { if (hkBtn) hkBtn.click(); } },
-    { id: "save-device", group: "Device", label: "Save to device bank", def: "S", run: () => { const b = document.getElementById("dev-save"); if (b) b.click(); } },
+    { id: "presets", group: "Panels", label: "Open presets",          def: "B", run: leavingFocus(() => { if (presetTrigger) presetTrigger.click(); }) },
+    { id: "prefs",   group: "Panels", label: "Preferences",           def: "P", run: leavingFocus(() => { if (prefsBtn) prefsBtn.click(); }) },
+    { id: "a11y",    group: "Panels", label: "Accessibility options", def: "A", run: leavingFocus(() => { if (a11yBtn) a11yBtn.click(); }) },
+    { id: "hotkeys", group: "Panels", label: "Shortcut editor",       def: "K", run: leavingFocus(() => { if (hkBtn) hkBtn.click(); }) },
+    { id: "save-device", group: "Device", label: "Save to device bank", def: "S", run: leavingFocus(() => { const b = document.getElementById("dev-save"); if (b) b.click(); }) },
     { id: "undo", group: "Device", label: "Undo last change", def: "Ctrl+Z", run: () => undoChange() },
     { id: "redo", group: "Device", label: "Redo change", def: "Ctrl+Y", run: () => redoChange() },
     // toggles from the EFFECTIVE theme ("auto" resolves to the OS scheme), and pins the explicit opposite
@@ -7070,6 +7175,17 @@
   loadCustomPresets();   // async; re-renders the list if any custom presets are found
   autoConnect();         // attempt to connect to a plugged-in minichord on load
 
+  // Was anything open when Escape went down? Asked in the capture phase, before any
+  // handler closes its own popup: glossary.js closes #gloss-pop in its own listener,
+  // which runs before the one below, so by then it would read as never open.
+  let escapeHadPopup = false;
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    const gloss = document.getElementById("gloss-pop");
+    escapeHadPopup = !!openCardSelect || [presetsPanel, colorFieldEl, prefsPopupEl, a11yPopupEl, hkPopupEl, paramPopEl,
+      savePopupEl, pastePopupEl, hkSheetEl, trigSheetEl, bankSheetEl, gloss].some(el => el && el.classList.contains("open"));
+  }, true);
+
   // close the preset dropdown / color popup / save popup on outside-click or Escape
   document.addEventListener("click", e => {
     // a click that re-rendered its own target mid-dispatch (glossary see-also /
@@ -7093,6 +7209,8 @@
   });
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    // Escape closes what is open first; only with nothing open does it leave the focus view
+    if (playFocus && !escapeHadPopup) { setPlayFocus(false); return; }
     // hand focus back to whatever opened the closing popup, so keyboard users
     // aren't dropped at the document body (the topmost open popup wins)
     let refocus = null;
