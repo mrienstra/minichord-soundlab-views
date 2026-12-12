@@ -30,6 +30,9 @@ window.Prefs = (function () {
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
     // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)
     focusHide: { def: [],        ok: v => Array.isArray(v) && v.every(x => ["readout", "pads", "rhythm"].includes(x)) },
+    // the pitch circle labels its dots by degree from the chord's root, and/or turns to put the root at the top
+    circleDegrees: { def: false, ok: v => typeof v === "boolean" },
+    circleRootUp: { def: false,  ok: v => typeof v === "boolean" },
     // the pitch circle leaves a fading outline of the last held chord
     circleTrail: { def: true,    ok: v => typeof v === "boolean" },
     // the pitch circle's order: a semitone per hour, or a fifth per hour

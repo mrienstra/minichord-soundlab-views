@@ -20,7 +20,10 @@
  * rounding, reference counting, the rhythm style, when the centre name is
  * bright, and the fifths order itself (a fifth per step, the seven columns
  * side by side, dots moved to match), and the trail (left by a held shape,
- * never by a passing one, gone once faded, none from the rhythm engine).
+ * never by a passing one, gone once faded, none from the rhythm engine),
+ * degrees (held from the readout's root through a strum, ♯5, ♭♭7, 9 and ♯11
+ * where the chord says so) and root up (the short way round, labels upright,
+ * no swing on release, turning with an order glide).
  *
  * Not covered: the captures are all chord-port, key of C, 12-TET, sharp button.
  * Harp notes, flat keys and divided tunings are only in the unit checks, and
@@ -211,6 +214,54 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
   move([60], [65]);
   t.setOrder("fifths", true);
   if (t._state().trail !== "") fail("a change of order clears the trail");
+
+  // degrees: counted from the sounding root, spelled by the chord where it matters
+  const { degree } = PC._internals;
+  [[4, 0, "C", "3"], [0, 9, "Am", "♭3"], [10, 0, "C7", "♭7"], [8, 0, "Caug", "♯5"], [8, 0, "Cm", "♭6"],
+    [9, 0, "C°7", "♭♭7"], [9, 0, "C6", "6"], [6, 0, "Cdim", "♭5"], [2, 0, "Cadd9", "9"], [2, 0, "Cmaj9", "9"],
+    [2, 0, "Csus2", "2"], [6, 0, "Chex", "♯11"], [8, 0, "Cjaug", "♯5"], [2, 0, "C/D", "2"]].forEach(([pc, rootPc, name, want]) => {
+    if (degree(pc, rootPc, name) !== want) fail(`degree of ${pc} over ${rootPc} in ${name}: ${degree(pc, rootPc, name)}, not ${want}`);
+  });
+  const q = PC.create();
+  q.setDegrees(true);
+  [57, 60, 64, 67].forEach(n => q.noteOn("chord", n));
+  q.setChord({ name: "Am7", rootPc: 9 });
+  const ql = q._state().labels;
+  if (ql[9] !== "R" || ql[0] !== "♭3" || ql[4] !== "5" || ql[7] !== "♭7" || ql[2] !== "4") fail(`Am7 by degree: ${ql}`);
+  // one note at a time (a harp strum, the rhythm engine): the labels hold the readout's root
+  // rather than flipping between degree and name as the root comes and goes
+  [57, 60, 64, 67].forEach(n => q.noteOff("chord", n));
+  const strum = [];
+  [55, 59, 62, 67, 71, 74].forEach(n => { q.noteOn("harp", n); strum.push(q._state().labels[7]); q.noteOff("harp", n); });
+  if (strum.some(x => x !== "♭7")) fail(`G's label over Am7 flickers through a strum: ${strum}`);
+  q.setChord(null);   // nothing read (a reset): back to names
+  if (q._state().labels[0] !== "C") fail(`with no chord read, the dots are named: ${q._state().labels}`);
+
+  // root up: the face turns the short way to put the root on top, the labels turn back
+  const mod = a => ((a % 360) + 360) % 360;
+  const r = PC.create();
+  r.setRootUp(true);
+  [55, 59, 62].forEach(n => r.noteOn("chord", n));
+  r.setChord({ name: "G", rootPc: 7 });
+  let a = r._state().faceAngle;
+  if (mod(a) !== mod(-7 * 30) || Math.abs(a) > 180) fail(`G up: the face should turn -210 the short way (150), not ${a}`);
+  if (r._state().labelTurns[0] !== `rotate(${-a}deg)`) fail(`labels turn back to stay upright: ${r._state().labelTurns[0]}`);
+  [55, 59, 62].forEach(n => r.noteOff("chord", n));
+  [65, 69, 72].forEach(n => r.noteOn("chord", n));
+  r.setChord({ name: "F", rootPc: 5 });
+  const b = r._state().faceAngle;
+  if (mod(b) !== mod(-5 * 30) || Math.abs(b - a) > 180) fail(`G to F up: turned ${b - a}, to ${b}`);
+  [65, 69, 72].forEach(n => r.noteOff("chord", n));
+  if (r._state().faceAngle !== b) fail("letting go doesn't swing the face back");
+  r.setChord(null);
+  if (r._state().faceAngle !== b) fail("a reset (no chord read) doesn't swing the face back either");
+  [55, 59, 62].forEach(n => r.noteOn("chord", n));
+  r.setChord({ name: "G", rootPc: 7 });
+  r.setOrder("fifths");   // with the glide: the face turns with it, not after
+  if (mod(r._state().faceAngle) !== mod(-1 * 30)) fail(`G up in fifths order sits at slot 1: ${r._state().faceAngle}`);
+  advance(1000);
+  r.setRootUp(false);
+  if (mod(r._state().faceAngle) !== 0) fail(`turning root up off puts C back on top: ${r._state().faceAngle}`);
   c.clear();
   if (c._state().lit.some(x => / is-/.test(x)) || c._state().points !== "") fail("clear() leaves nothing lit");
 }
@@ -242,7 +293,7 @@ function replay(file, shift, order) {
     },
   });
   circle = w.PitchCircle.create();
-  if (order) circle.setOrder(order, true);
+  if (order) { circle.setOrder(order, true); circle.setDegrees(true); circle.setRootUp(true); }
   circle.setSpeller((role, midi) => dm.spellSounding(role, midi));
   dm.rebuild(); dm.setConnected(true); dm.rebuild();
   if (dm.readoutChord() !== null) fail(`${tag}: readoutChord is ${JSON.stringify(dm.readoutChord())} before anything was played`);
@@ -258,6 +309,7 @@ function replay(file, shift, order) {
     const corners = st.points ? st.points.split(" ").length : 0;
     if (corners !== (pcs.size >= 2 ? pcs.size : 0)) fail(`${tag} at ${clock} ms: ${corners} corners for ${pcs.size} pitch classes`);
     if (!cornersOnDots(st)) fail(`${tag} at ${clock} ms: the shape's corners ${st.points} are not on the lit dots`);
+    if (order) st.lit.forEach((cls, pc) => { if (/ is-root/.test(cls) && st.labels[pc] !== "R") fail(`${tag} at ${clock} ms: the ringed root is labelled ${st.labels[pc]}`); });
   }
   for (const [dt, role, on, raw] of cap.events) {
     const note = raw + shift;
@@ -280,7 +332,7 @@ function replay(file, shift, order) {
 for (const file of files) {
   let notes = 0, readouts = 0;
   for (let shift = 0; shift < 12; shift++) { const r = replay(file, shift); notes = r.notes; readouts += r.readouts; }
-  replay(file, 0, "fifths");   // the shape and lit checks hold in the other order too
+  replay(file, 0, "fifths");   // the shape and lit checks hold in the other order too, with degrees and root up on
   summary.push(`${file}: ${notes} notes at 12 transposes, ${readouts} readouts checked`);
 }
 

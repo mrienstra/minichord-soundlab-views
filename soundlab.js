@@ -464,10 +464,26 @@
           orderSeg.el.setAttribute("aria-label", "Pitch circle order");
           orderSeg.set(Prefs.get("circleOrder"));
           Prefs.subscribe("circleOrder", v => orderSeg.set(v));
-          circleView.controls.append(orderSeg.el,
-            prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"));
+          // the on/off options behind a disclosure, so a narrow panel keeps one row of controls
+          const opts = document.createElement("details");
+          opts.className = "circle-opts";
+          const optsSum = document.createElement("summary");
+          optsSum.className = "seg-btn";
+          optsSum.textContent = "Options";
+          const optList = document.createElement("div");
+          optList.className = "circle-opt-list";
+          optList.append(
+            prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"),
+            prefToggle("Degrees", "Name the notes by their degree from the chord's root (R, 3, 5, \u266d7) instead of by letter", "circleDegrees"),
+            prefToggle("Root up", "Turn the circle so the chord's root is at the top: every chord of one kind then points the same way", "circleRootUp"));
+          opts.append(optsSum, optList);
+          // a dropdown closes on a click anywhere else (Escape: the app-wide handler)
+          document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
+          circleView.controls.append(orderSeg.el, opts);
         }
         circleView.setTrail(Prefs.get("circleTrail"));
+        circleView.setDegrees(Prefs.get("circleDegrees"));
+        circleView.setRootUp(Prefs.get("circleRootUp"));
         circleView.setOrder(Prefs.get("circleOrder"), true);
         syncCircleChord();
       }
@@ -750,6 +766,8 @@
   Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
   Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(v); });
   Prefs.subscribe("circleTrail", v => { if (circleView) circleView.setTrail(v); });
+  Prefs.subscribe("circleDegrees", v => { if (circleView) circleView.setDegrees(v); });
+  Prefs.subscribe("circleRootUp", v => { if (circleView) circleView.setRootUp(v); });
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {
@@ -7200,7 +7218,8 @@
     if (e.key !== "Escape") return;
     const gloss = document.getElementById("gloss-pop");
     escapeHadPopup = !!openCardSelect || [presetsPanel, colorFieldEl, prefsPopupEl, a11yPopupEl, hkPopupEl, paramPopEl,
-      savePopupEl, pastePopupEl, hkSheetEl, trigSheetEl, bankSheetEl, gloss].some(el => el && el.classList.contains("open"));
+      savePopupEl, pastePopupEl, hkSheetEl, trigSheetEl, bankSheetEl, gloss].some(el => el && el.classList.contains("open"))
+      || !!document.querySelector(".circle-opts[open]");
   }, true);
 
   // close the preset dropdown / color popup / save popup on outside-click or Escape
@@ -7237,6 +7256,7 @@
     if (a11yPopupEl && a11yPopupEl.classList.contains("open")) refocus = a11yBtn;
     if (hkPopupEl && hkPopupEl.classList.contains("open")) refocus = hkBtn;
     if (paramPopEl && paramPopEl.classList.contains("open") && paramPopAnchor) refocus = paramPopAnchor;
+    document.querySelectorAll(".circle-opts[open]").forEach(o => { o.open = false; refocus = refocus || o.querySelector("summary"); });
     setPresetOpen(false); closeColorPopup(); closeOpenCardSelect(); closeSavePopup(); closePastePopup(); closePrefsPopup(); closeA11yPopup(); closeHkPopup(); closeParamPop(); closeHkSheet(); closeTrigSheet();
     if (refocus && refocus.focus) refocus.focus();
   });

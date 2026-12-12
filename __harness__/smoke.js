@@ -59,7 +59,15 @@ f.onload = () => setTimeout(() => {
     out.circleDots = d.querySelectorAll(".play-views .circle-panel .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
     const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
-    out.circleTrailToggle = Array.from(d.querySelectorAll(".circle-controls > .seg-btn")).some(b => b.textContent === "Trail" && b.getAttribute("aria-pressed") === "true");
+    const toggles = Array.from(d.querySelectorAll(".circle-controls .circle-opt-list .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
+    out.circleToggles = toggles;   // Trail on; Degrees and Root up off, by default
+    // the options open as a dropdown over the circle (no room taken from it) and Escape closes them
+    const opts = d.querySelector(".circle-opts"), csvg = d.querySelector(".circle-svg");
+    const before = csvg.getBoundingClientRect().height;
+    opts.querySelector("summary").click();
+    out.circleOptsOverlay = opts.open && csvg.getBoundingClientRect().height === before;
+    d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    out.circleOptsEscape = !opts.open;
     out.circleOrderBtns = orderBtns.length;
     const gNode = () => (d.querySelectorAll(".circle-node")[7] || { style: {} }).style.transform;   // G
     const gBefore = gNode();
@@ -129,7 +137,9 @@ function serve() {
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
-        ["pitch circle Trail toggle, on by default", r.circleTrailToggle === true, r.circleTrailToggle],
+        ["pitch circle toggles and their defaults", r.circleToggles === "Trail=true Degrees=false Root up=false", r.circleToggles],
+        ["circle options open over the circle", r.circleOptsOverlay === true, r.circleOptsOverlay],
+        ["Escape closes the circle options", r.circleOptsEscape === true, r.circleOptsEscape],
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],

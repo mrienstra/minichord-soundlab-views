@@ -9,7 +9,10 @@
  * held chord's name sits in the middle and its root gets a second ring. When
  * one held chord gives way to another, its shape stays behind for a moment as
  * a fading dashed trail, so the move between them (what stayed, what moved)
- * can be seen.
+ * can be seen. Two root-relative options: label the dots by their degree from
+ * the chord's root (R, 3, 5, ♭7) rather than by name, and turn the face so the
+ * root sits at twelve o'clock, so every chord of one quality points the same
+ * way whatever its root.
  *
  * Octaves fold together here: C3 and C5 are the same dot. The staff keeps the
  * register; this view keeps the shape.
@@ -56,6 +59,21 @@
   const ALT = { "-2": "♭♭", "-1": "♭", "0": "", "1": "#", "2": "x" };
   // the same rule as staff.js: the flat keys and the enharmonic keys drawn with flats
   const flatSide = key => (key >= 6 && key <= 11) || key >= 19;
+
+  // a pitch class's degree above the root, by semitones. Some depend on the chord, read
+  // from the readout's own type names (devicemap's TYPE_NAME): the augmented fifth is ♯5
+  // (aug, jaug), the fully diminished seventh ♭♭7 (°7), a ninth chord's 2 is its 9 (maj9,
+  // m9, add9, 6/9, h9), and the otonal hexad's 11th harmonic, nearest the tritone, is ♯11.
+  const DEGREES = ["R", "♭2", "2", "♭3", "3", "4", "♭5", "5", "♭6", "6", "♭7", "7"];
+  function degree(pc, rootPc, chordName) {
+    const iv = ((pc - rootPc) % 12 + 12) % 12;
+    const type = String(chordName || "").split("/")[0];   // the chord, not its slash bass
+    if (iv === 8 && /aug/.test(type)) return "♯5";
+    if (iv === 9 && /°7/.test(type)) return "♭♭7";
+    if (iv === 2 && /9/.test(type)) return "9";
+    if (iv === 6 && /hex/.test(type)) return "♯11";
+    return DEGREES[iv];
+  }
 
   // MIDI from a divided tuning can carry a fraction; round to the nearest semitone
   const pcOf = midi => ((Math.round(midi) % 12) + 12) % 12;
@@ -108,15 +126,18 @@
     const svg = el("svg", { class: "circle-svg", viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img" });
     root.appendChild(svg);
 
-    el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, svg);
-    const trail = el("polygon", { class: "circle-trail", points: "" }, svg);   // behind the live shape
-    const shape = el("polygon", { class: "circle-shape", points: "" }, svg);
+    // everything that turns with "root up": the track, the shapes and the dots. The
+    // chord name in the middle stays outside it, upright.
+    const face = el("g", { class: "circle-face" }, svg);
+    el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, face);
+    const trail = el("polygon", { class: "circle-trail", points: "" }, face);   // behind the live shape
+    const shape = el("polygon", { class: "circle-shape", points: "" }, face);
 
     // each dot is drawn at the origin and moved into place by its group's CSS
     // transform, so a change of order can glide every dot at once
     const nodes = [];
     for (let pc = 0; pc < 12; pc++) {
-      const g = el("g", { class: "circle-node" }, svg);
+      const g = el("g", { class: "circle-node" }, face);
       const ripple = el("circle", { class: "circle-ripple", cx: 0, cy: 0, r: DOT }, g);
       const ring = el("circle", { class: "circle-root-ring", cx: 0, cy: 0, r: ROOT_RING }, g);
       const dot = el("circle", { class: "circle-dot", cx: 0, cy: 0, r: DOT }, g);
@@ -150,6 +171,8 @@
     let chord = null;              // { name, rootPc } from the mirror's readout, or null
     let lastName = null, lastPoints = null, lastShapeCls = null, lastNameCls = null;
     let trailOn = true;
+    let degreesOn = false, rootUp = false;
+    let faceAngle = 0;             // degrees, unwrapped so each turn takes the short way round
     let shownSince = 0;            // when the current shape went up (Date.now)
     let trailPoints = "", trailT = null, trailAnim = null;
     const sounding = { chord: new Map(), harp: new Map() };   // midi -> count
@@ -159,7 +182,22 @@
         const [x, y] = xyOf(slotOf(pc, order));
         n.g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       });
-      svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order: the notes sounding, by pitch class`);
+      svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order`
+        + (rootUp ? ", turned to put the chord's root at the top" : "") + ": the notes sounding, by pitch class");
+    }
+
+    // Root up: turn the face so the root's slot is at twelve o'clock. With no root read (after
+    // a reset) it stays where it is rather than swinging back to C. The labels turn the other
+    // way, so they stay upright through the turn.
+    function turn(named) {
+      let target = 0;
+      if (rootUp && named && chord && chord.rootPc != null) target = -slotOf(chord.rootPc, order) * 30;
+      else if (rootUp) return;
+      const delta = ((target - faceAngle) % 360 + 540) % 360 - 180;
+      if (delta === 0) return;
+      faceAngle += delta;
+      face.style.transform = `rotate(${faceAngle}deg)`;
+      nodes.forEach(n => { n.text.style.transform = `rotate(${-faceAngle}deg)`; });
     }
 
     function setTrailPoints(pts) {
@@ -183,6 +221,15 @@
 
     function refresh() {
       const chordPcs = byPc(sounding.chord), harpPcs = byPc(sounding.harp);
+      // The name is bright only while its root sounds. The readout trails a chord change by a few
+      // tens of ms and keeps the last name through anything it cannot read, so "something is
+      // sounding" would light a name that no longer matches the dots.
+      const named = !!chord && (chord.rootPc == null ? chordPcs.size > 0 : (chordPcs.has(chord.rootPc) || harpPcs.has(chord.rootPc)));
+      // Degrees and root up count from the readout's root whether or not it is sounding this
+      // instant: a harp strum or the rhythm engine sounds one note at a time, and asking for the
+      // root itself would flip every label between degree and name note by note. They hold the
+      // last chord read until the readout reads another.
+      const rooted = !!chord && chord.rootPc != null;
 
       nodes.forEach((n, pc) => {
         const inChord = chordPcs.has(pc), inHarp = harpPcs.has(pc);
@@ -193,9 +240,12 @@
           + (isRoot ? " is-root" : "");
         if (cls !== n.cls) { n.cls = cls; n.g.setAttribute("class", cls); }
         const role = inChord ? "chord" : inHarp ? "harp" : null;
-        const name = label(pc, key, role ? speller(role, (role === "chord" ? chordPcs : harpPcs).get(pc)) : null);
+        const name = degreesOn && rooted
+          ? degree(pc, chord.rootPc, chord.name)
+          : label(pc, key, role ? speller(role, (role === "chord" ? chordPcs : harpPcs).get(pc)) : null);
         if (name !== n.name) { n.name = name; n.text.textContent = name; }
       });
+      turn(rooted);
 
       const pts = chordPcs.size >= 2 ? shapePoints(chordPcs.keys(), shapeOrder).map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") : "";
       if (pts !== lastPoints) {
@@ -209,12 +259,8 @@
       const shapeCls = "circle-shape" + (chordIsRhythm ? " is-rhythm" : "");
       if (shapeCls !== lastShapeCls) { lastShapeCls = shapeCls; shape.setAttribute("class", shapeCls); }
 
-      // The name is bright only while its root sounds. The readout trails a chord change by a few
-      // tens of ms and keeps the last name through anything it cannot read, so "something is
-      // sounding" would light a name that no longer matches the dots.
       const name = chord ? chord.name : "";
       if (name !== lastName) { lastName = name; nameText.textContent = name; }
-      const named = !!chord && (chord.rootPc == null ? chordPcs.size > 0 : (chordPcs.has(chord.rootPc) || harpPcs.has(chord.rootPc)));
       const nameCls = "circle-name" + (named ? " is-live" : "");
       if (nameCls !== lastNameCls) { lastNameCls = nameCls; nameText.setAttribute("class", nameCls); }
     }
@@ -257,6 +303,7 @@
         clearTimeout(glideT);
         glideT = null;
         place();
+        refresh();   // root up: the root has a new slot in this order, so the face turns with the glide
         setTrailPoints("");   // drawn through the old places, it would point at the wrong dots
         const settle = () => { glideT = null; shapeOrder = order; root.classList.remove("circle-moving"); refresh(); };
         if (instant || reducedMotion()) { settle(); return; }
@@ -264,6 +311,15 @@
         glideT = setTimeout(settle, GLIDE_MS);
       },
       controls,
+      // label the dots by degree from the sounding root (R, 3, ♭7) instead of by name
+      setDegrees(on) { degreesOn = !!on; refresh(); },
+      // turn the face so the sounding root sits at twelve o'clock
+      setRootUp(on) {
+        rootUp = !!on;
+        if (!rootUp) turn(false);   // back to C at the top
+        place();
+        refresh();
+      },
       // whether a held chord leaves a fading trail when the next one replaces it
       setTrail(on) { trailOn = !!on; if (!trailOn) setTrailPoints(""); },
       // a divided octave (19, 24, 31) only fits this face to the nearest semitone
@@ -292,6 +348,7 @@
         return {
           lit: nodes.map(n => n.cls),
           labels: nodes.map(n => n.name),
+          faceAngle, labelTurns: nodes.map(n => n.text.style.transform || ""),
           order, moving: root.classList.contains("circle-moving"), transforms: nodes.map(n => n.g.style.transform),
           points: lastPoints, trail: trailPoints, name: lastName, nameLive: lastNameCls === "circle-name is-live", shape: lastShapeCls,
         };
@@ -299,5 +356,5 @@
     };
   }
 
-  window.PitchCircle = { create, plainChordName, _internals: { pcOf, label, shapePoints, xyOf, slotOf } };
+  window.PitchCircle = { create, plainChordName, _internals: { pcOf, label, shapePoints, xyOf, slotOf, degree } };
 })(window);

@@ -2175,7 +2175,8 @@ body.play-focus #middle { grid-column: 1; }
 /* the mirror sizes to its content rather than growing to fill the column (as
    Play has it), so the parts below it keep their room and hiding the pads
    leaves no gap */
-body.play-focus #middle-content > .devicemap-root { flex: 0 0 auto; }
+/* (.layout.devicemap in the selector to out-rank Play's own flex: 1 for the mirror) */
+body.play-focus .layout.devicemap #middle-content > .devicemap-root { flex: 0 0 auto; }
 body.play-focus.focus-no-readout #middle-content .dm-ro-wrap,
 body.play-focus.focus-no-pads #middle-content .dm-sharp-row,
 body.play-focus.focus-no-pads #middle-content .dm-grid,
@@ -2213,6 +2214,7 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
    a second ring. Fill, dash and ring tell the roles apart without colour. */
 .circle-panel {
   --harp-note: #4ea8de;
+  position: relative;
   background: var(--panel);
   border: 0.5px solid var(--line);
   border-radius: var(--radius-sm);
@@ -2223,12 +2225,31 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 /* the order switch: small, top-right, out of the circle's way */
 .circle-controls { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .circle-controls .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
+/* the on/off options sit behind a disclosure that opens as a small dropdown over
+   the circle, so opening them takes no room from it (closed by a click outside or
+   Escape, in soundlab.js). The arrow is decoration: empty alt text keeps screen
+   readers from reading it out. */
+.circle-opts { position: relative; }
+.circle-opts > summary { list-style: none; }
+.circle-opts > summary::-webkit-details-marker { display: none; }
+.circle-opts > summary::after { content: " \25BE" / ""; }
+.circle-opts[open] > summary::after { content: " \25B4" / ""; }
+.circle-opt-list {
+  position: absolute; z-index: 4; top: calc(100% + 4px); right: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  padding: 5px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
+}
 
 .circle-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
 /* a change of order glides each dot to its new place; the shape steps aside
    meanwhile (its opacity transition is on .circle-shape below) and comes back
    drawn through the new positions (circle.js GLIDE_MS) */
 .circle-node { transition: transform 0.45s ease-in-out; }
+/* root up: the face turns about its centre (view-box units) and each label turns
+   back by the same angle, on the same timing (.circle-label below), so the text
+   stays upright */
+.circle-face { transform-origin: 120px 120px; transition: transform 0.45s ease-in-out; }
 /* (the second selector out-ranks .circle-shape.is-rhythm's own opacity; the name
    steps aside too, as six of the dots cross the middle on their way) */
 .circle-moving .circle-shape, .circle-moving .circle-shape.is-rhythm, .circle-moving .circle-name { opacity: 0; }
@@ -2241,7 +2262,7 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 .circle-shape.is-rhythm { fill: none; stroke: var(--rhythm-note, #c08a52); opacity: 0.75; }
 
 .circle-dot { fill: var(--panel); stroke: var(--line); stroke-width: 1; transition: fill 0.12s, stroke 0.12s; }
-.circle-label { fill: var(--text-dim); font-family: var(--font); font-size: 14px; font-weight: 600; }
+.circle-label { fill: var(--text-dim); font-family: var(--font); font-size: 14px; font-weight: 600; transition: transform 0.45s ease-in-out; }
 .circle-root-ring { fill: none; stroke: none; stroke-width: 1.5; }
 .circle-ripple { fill: none; stroke: var(--harp-note); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
 
