@@ -58,7 +58,8 @@ f.onload = () => setTimeout(() => {
     out.harpStrings = d.querySelectorAll(".dm-string").length;        // 12 strings
     out.circleDots = d.querySelectorAll(".play-views .circle-panel .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
-    const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg-btn"));
+    const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
+    out.circleTrailToggle = Array.from(d.querySelectorAll(".circle-controls > .seg-btn")).some(b => b.textContent === "Trail" && b.getAttribute("aria-pressed") === "true");
     out.circleOrderBtns = orderBtns.length;
     const gNode = () => (d.querySelectorAll(".circle-node")[7] || { style: {} }).style.transform;   // G
     const gBefore = gNode();
@@ -128,6 +129,7 @@ function serve() {
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
+        ["pitch circle Trail toggle, on by default", r.circleTrailToggle === true, r.circleTrailToggle],
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],

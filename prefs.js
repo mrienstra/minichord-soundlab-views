@@ -30,6 +30,8 @@ window.Prefs = (function () {
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
     // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)
     focusHide: { def: [],        ok: v => Array.isArray(v) && v.every(x => ["readout", "pads", "rhythm"].includes(x)) },
+    // the pitch circle leaves a fading outline of the last held chord
+    circleTrail: { def: true,    ok: v => typeof v === "boolean" },
     // the pitch circle's order: a semitone per hour, or a fifth per hour
     circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" },
     // names the player has given their own banks. The device has no room for

@@ -464,8 +464,10 @@
           orderSeg.el.setAttribute("aria-label", "Pitch circle order");
           orderSeg.set(Prefs.get("circleOrder"));
           Prefs.subscribe("circleOrder", v => orderSeg.set(v));
-          circleView.controls.appendChild(orderSeg.el);
+          circleView.controls.append(orderSeg.el,
+            prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"));
         }
+        circleView.setTrail(Prefs.get("circleTrail"));
         circleView.setOrder(Prefs.get("circleOrder"), true);
         syncCircleChord();
       }
@@ -747,6 +749,7 @@
   });
   Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
   Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(v); });
+  Prefs.subscribe("circleTrail", v => { if (circleView) circleView.setTrail(v); });
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {
@@ -3171,6 +3174,20 @@
         b.setAttribute("aria-pressed", value === v ? "true" : "false");
       }),
     };
+  }
+
+  // one on/off button bound to a boolean pref, styled like a segmented button
+  function prefToggle(label, title, prefKey) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "seg-btn";
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener("click", () => Prefs.set(prefKey, !Prefs.get(prefKey)));
+    const sync = v => { b.classList.toggle("on", !!v); b.setAttribute("aria-pressed", v ? "true" : "false"); };
+    sync(Prefs.get(prefKey));
+    Prefs.subscribe(prefKey, sync);
+    return b;
   }
 
   /* ---- preferences popover (gear button, top-right) ------------------------ */

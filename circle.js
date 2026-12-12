@@ -6,7 +6,10 @@
  * chords a fifth apart are neighbours). The chord voices light their dots and
  * are joined into a polygon, so every chord quality has one shape in every key
  * (transposing only rotates it). Harp strings light a ring and ripple as they are plucked. The
- * held chord's name sits in the middle and its root gets a second ring.
+ * held chord's name sits in the middle and its root gets a second ring. When
+ * one held chord gives way to another, its shape stays behind for a moment as
+ * a fading dashed trail, so the move between them (what stayed, what moved)
+ * can be seen.
  *
  * Octaves fold together here: C3 and C5 are the same dot. The staff keeps the
  * register; this view keeps the shape.
@@ -76,6 +79,11 @@
     return [...pcs].sort((a, b) => slotOf(a, order) - slotOf(b, order)).map(pc => xyOf(slotOf(pc, order)));
   }
   const GLIDE_MS = 450;   // the dots glide to a new order; matches .circle-node's transition
+  // A shape becomes the trail only once it has been on screen this long: a chord change
+  // passes through in-between sets as the firmware retunes one voice at a time (14 to 17 ms
+  // apart), and those must not leave trails of their own.
+  const TRAIL_SETTLE_MS = 150;
+  const TRAIL_MS = 1600;     // how long the trail lingers, fading
 
   function el(tag, attrs, parent) {
     const e = document.createElementNS(SVG, tag);
@@ -101,6 +109,7 @@
     root.appendChild(svg);
 
     el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, svg);
+    const trail = el("polygon", { class: "circle-trail", points: "" }, svg);   // behind the live shape
     const shape = el("polygon", { class: "circle-shape", points: "" }, svg);
 
     // each dot is drawn at the origin and moved into place by its group's CSS
@@ -140,6 +149,9 @@
     let chordIsRhythm = false;     // the chord port is carrying the rhythm engine
     let chord = null;              // { name, rootPc } from the mirror's readout, or null
     let lastName = null, lastPoints = null, lastShapeCls = null, lastNameCls = null;
+    let trailOn = true;
+    let shownSince = 0;            // when the current shape went up (Date.now)
+    let trailPoints = "", trailT = null, trailAnim = null;
     const sounding = { chord: new Map(), harp: new Map() };   // midi -> count
 
     function place() {
@@ -148,6 +160,18 @@
         n.g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       });
       svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order: the notes sounding, by pitch class`);
+    }
+
+    function setTrailPoints(pts) {
+      clearTimeout(trailT);
+      trailT = null;
+      if (trailAnim) { trailAnim.cancel(); trailAnim = null; }   // one fade at a time; finished ones don't pile up
+      trailPoints = pts;
+      trail.setAttribute("points", pts);
+      if (!pts) return;
+      // the fade is for the eye; the timer is what actually takes the trail away
+      if (trail.animate) trailAnim = trail.animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: TRAIL_MS, easing: "ease-in", fill: "forwards" });
+      trailT = setTimeout(() => setTrailPoints(""), TRAIL_MS);
     }
 
     // pitch class -> the first sounding midi note on it, so a lit dot can wear that note's spelling
@@ -174,7 +198,14 @@
       });
 
       const pts = chordPcs.size >= 2 ? shapePoints(chordPcs.keys(), shapeOrder).map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") : "";
-      if (pts !== lastPoints) { lastPoints = pts; shape.setAttribute("points", pts); }
+      if (pts !== lastPoints) {
+        // a held shape giving way leaves its trail (not the rhythm engine's, which changes every step)
+        const held = lastPoints && lastPoints.split(" ").length >= 3 && Date.now() - shownSince >= TRAIL_SETTLE_MS;
+        if (trailOn && !chordIsRhythm && held) setTrailPoints(lastPoints);
+        lastPoints = pts;
+        shownSince = Date.now();
+        shape.setAttribute("points", pts);
+      }
       const shapeCls = "circle-shape" + (chordIsRhythm ? " is-rhythm" : "");
       if (shapeCls !== lastShapeCls) { lastShapeCls = shapeCls; shape.setAttribute("class", shapeCls); }
 
@@ -226,12 +257,15 @@
         clearTimeout(glideT);
         glideT = null;
         place();
+        setTrailPoints("");   // drawn through the old places, it would point at the wrong dots
         const settle = () => { glideT = null; shapeOrder = order; root.classList.remove("circle-moving"); refresh(); };
         if (instant || reducedMotion()) { settle(); return; }
         root.classList.add("circle-moving");
         glideT = setTimeout(settle, GLIDE_MS);
       },
       controls,
+      // whether a held chord leaves a fading trail when the next one replaces it
+      setTrail(on) { trailOn = !!on; if (!trailOn) setTrailPoints(""); },
       // a divided octave (19, 24, 31) only fits this face to the nearest semitone
       setApprox(on) { approxNote.hidden = !on; },
       // the mirror's current readout: { name, rootPc } or null. rootPc is null when the root sits
@@ -259,7 +293,7 @@
           lit: nodes.map(n => n.cls),
           labels: nodes.map(n => n.name),
           order, moving: root.classList.contains("circle-moving"), transforms: nodes.map(n => n.g.style.transform),
-          points: lastPoints, name: lastName, nameLive: lastNameCls === "circle-name is-live", shape: lastShapeCls,
+          points: lastPoints, trail: trailPoints, name: lastName, nameLive: lastNameCls === "circle-name is-live", shape: lastShapeCls,
         };
       },
     };

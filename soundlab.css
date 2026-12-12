@@ -2221,7 +2221,7 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 }
 
 /* the order switch: small, top-right, out of the circle's way */
-.circle-controls { display: flex; justify-content: flex-end; }
+.circle-controls { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .circle-controls .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
 
 .circle-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
@@ -2234,6 +2234,10 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 .circle-moving .circle-shape, .circle-moving .circle-shape.is-rhythm, .circle-moving .circle-name { opacity: 0; }
 .circle-track { fill: none; stroke: var(--line); stroke-width: 1; }
 .circle-shape { fill: var(--accent); fill-opacity: 0.14; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; transition: opacity 0.15s; }
+/* the last held chord's outline, fading (circle.js TRAIL_MS); dashed, so it
+   reads as "was" beside the live shape's solid line */
+.circle-trail { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 4 3; stroke-linejoin: round; opacity: 0.6; }
+.circle-moving .circle-trail { opacity: 0; }
 .circle-shape.is-rhythm { fill: none; stroke: var(--rhythm-note, #c08a52); opacity: 0.75; }
 
 .circle-dot { fill: var(--panel); stroke: var(--line); stroke-width: 1; transition: fill 0.12s, stroke 0.12s; }

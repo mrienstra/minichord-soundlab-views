@@ -19,7 +19,8 @@
  * Each capture also plays once in fifths order. Plus unit checks on labels,
  * rounding, reference counting, the rhythm style, when the centre name is
  * bright, and the fifths order itself (a fifth per step, the seven columns
- * side by side, dots moved to match).
+ * side by side, dots moved to match), and the trail (left by a held shape,
+ * never by a passing one, gone once faded, none from the rhythm engine).
  *
  * Not covered: the captures are all chord-port, key of C, 12-TET, sharp button.
  * Harp notes, flat keys and divided tunings are only in the unit checks, and
@@ -176,6 +177,40 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
   f.setOrder("chromatic", true);
   if (at(7) !== gChromatic) fail("back to chromatic puts G back at seven o'clock");
   if (f._state().points !== chromaticPoints) fail("back to chromatic draws the chromatic shape again");
+
+  // the trail: a held shape that gives way stays behind for a while; the in-between
+  // sets a chord change passes through (one voice retuned every ~15 ms) never do
+  const t = PC.create();
+  const move = (offs, ons) => { offs.forEach(n => t.noteOff("chord", n)); ons.forEach(n => t.noteOn("chord", n)); };
+  [60, 64, 67].forEach(n => t.noteOn("chord", n));                 // C, held
+  const cShape = t._state().points;
+  advance(300);
+  move([60], [65]); advance(15); move([64], [69]); advance(15); move([67], [72]);   // to F, a voice at a time
+  if (t._state().trail !== cShape) fail(`a held C left no trail on the way to F: ${t._state().trail}`);
+  const fShape = t._state().points;
+  advance(1000);
+  if (t._state().trail !== cShape) fail("the trail lingers a while");
+  advance(1000);
+  if (t._state().trail !== "") fail("the trail goes once it has faded");
+  [65, 69, 72].forEach(n => t.noteOff("chord", n));                // F let go after a long hold
+  if (t._state().trail !== fShape) fail("letting go of a held chord leaves its trail");
+  advance(2000);
+  [60, 64, 67].forEach(n => t.noteOn("chord", n)); advance(40);    // a 40 ms tap is not a held chord
+  [60, 64, 67].forEach(n => t.noteOff("chord", n));
+  if (t._state().trail !== "") fail("a passing shape left a trail");
+  t.setRhythm(true);
+  [60, 64, 67].forEach(n => t.noteOn("chord", n)); advance(300);
+  [60, 64, 67].forEach(n => t.noteOff("chord", n));
+  if (t._state().trail !== "") fail("the rhythm engine's steps leave no trail");
+  t.setRhythm(false); t.setTrail(false);
+  [60, 64, 67].forEach(n => t.noteOn("chord", n)); advance(300);
+  [60, 64, 67].forEach(n => t.noteOff("chord", n));
+  if (t._state().trail !== "") fail("with the trail off, nothing is left behind");
+  t.setTrail(true);
+  [60, 64, 67].forEach(n => t.noteOn("chord", n)); advance(300);
+  move([60], [65]);
+  t.setOrder("fifths", true);
+  if (t._state().trail !== "") fail("a change of order clears the trail");
   c.clear();
   if (c._state().lit.some(x => / is-/.test(x)) || c._state().points !== "") fail("clear() leaves nothing lit");
 }
