@@ -2168,9 +2168,20 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
   box-shadow: var(--shadow-sm);
 }
 
+/* the order switch: small, top-right, out of the circle's way */
+.circle-controls { display: flex; justify-content: flex-end; }
+.circle-controls .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
+
 .circle-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
+/* a change of order glides each dot to its new place; the shape steps aside
+   meanwhile (its opacity transition is on .circle-shape below) and comes back
+   drawn through the new positions (circle.js GLIDE_MS) */
+.circle-node { transition: transform 0.45s ease-in-out; }
+/* (the second selector out-ranks .circle-shape.is-rhythm's own opacity; the name
+   steps aside too, as six of the dots cross the middle on their way) */
+.circle-moving .circle-shape, .circle-moving .circle-shape.is-rhythm, .circle-moving .circle-name { opacity: 0; }
 .circle-track { fill: none; stroke: var(--line); stroke-width: 1; }
-.circle-shape { fill: var(--accent); fill-opacity: 0.14; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.circle-shape { fill: var(--accent); fill-opacity: 0.14; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; transition: opacity 0.15s; }
 .circle-shape.is-rhythm { fill: none; stroke: var(--rhythm-note, #c08a52); opacity: 0.75; }
 
 .circle-dot { fill: var(--panel); stroke: var(--line); stroke-width: 1; transition: fill 0.12s, stroke 0.12s; }
@@ -2187,7 +2198,7 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
 .circle-node.is-root .circle-root-ring { stroke: var(--text); }
 
 /* the readout's chord: dim once nothing is sounding, so it reads as "last played" */
-.circle-name { fill: var(--text-faint); font-family: var(--font); font-size: 26px; font-weight: 700; }
+.circle-name { fill: var(--text-faint); font-family: var(--font); font-size: 26px; font-weight: 700; transition: opacity 0.15s; }
 .circle-name.is-live { fill: var(--accent); }
 
 .circle-legend {

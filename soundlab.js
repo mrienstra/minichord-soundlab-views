@@ -355,6 +355,18 @@
         playViews.appendChild(circleView.el);
         circleView.setSpeller(speller);
         circleView.el.hidden = Prefs.get("circleShow") === "off";
+        if (!circleView.controls.firstChild) {
+          const orderSeg = segButtons([
+            { label: "Chromatic", value: "chromatic", title: "A semitone per step round the circle: every chord quality keeps one shape in every key" },
+            { label: "Fifths", value: "fifths", title: "A fifth per step: F C G D A E B side by side, as the chord columns are, so chords a fifth apart are neighbours" },
+          ], v => Prefs.set("circleOrder", v));
+          orderSeg.el.setAttribute("role", "group");
+          orderSeg.el.setAttribute("aria-label", "Pitch circle order");
+          orderSeg.set(Prefs.get("circleOrder"));
+          Prefs.subscribe("circleOrder", v => orderSeg.set(v));
+          circleView.controls.appendChild(orderSeg.el);
+        }
+        circleView.setOrder(Prefs.get("circleOrder"), true);
         syncCircleChord();
       }
       syncStaffKey();
@@ -634,6 +646,7 @@
     if (v !== "off" && staffView.fit) staffView.fit();
   });
   Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
+  Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(v); });
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {

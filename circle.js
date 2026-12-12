@@ -1,9 +1,11 @@
 /* circle.js: a live pitch-class circle for the Play view.
  *
- * The twelve pitch classes sit around a clock face, C at twelve o'clock and one
- * semitone per hour. The chord voices light their dots and are joined into a
- * polygon, so every chord quality has one shape in every key (transposing only
- * rotates it). Harp strings light a ring and ripple as they are plucked. The
+ * The twelve pitch classes sit around a clock face with C at twelve o'clock, in
+ * one of two orders: chromatic (a semitone per hour) or fifths (a fifth per
+ * hour, so F C G D A E B sit side by side as the device's columns do, and
+ * chords a fifth apart are neighbours). The chord voices light their dots and
+ * are joined into a polygon, so every chord quality has one shape in every key
+ * (transposing only rotates it). Harp strings light a ring and ripple as they are plucked. The
  * held chord's name sits in the middle and its root gets a second ring.
  *
  * Octaves fold together here: C3 and C5 are the same dot. The staff keeps the
@@ -29,8 +31,14 @@
   const DOT = 17;                // dot radius: room for a two-character label at a readable size
   const ROOT_RING = DOT + 4;     // the held chord's root wears a second ring
 
-  // where a pitch class sits on the face: chromatic order, C at twelve o'clock
-  const slotOf = pc => pc;
+  // where a pitch class sits on the face, C at twelve o'clock either way. Seven
+  // semitones is a fifth, and 7 is its own inverse mod 12, so the fifths order is
+  // one multiplication: G (7) lands on 1, D (2) on 2, F (5) on 11.
+  const ORDERS = {
+    chromatic: pc => pc,
+    fifths: pc => (pc * 7) % 12,
+  };
+  const slotOf = (pc, order) => (ORDERS[order] || ORDERS.chromatic)(pc);
   const angleOf = slot => slot * Math.PI / 6;
   const xyOf = slot => [MID + RADIUS * Math.sin(angleOf(slot)), MID - RADIUS * Math.cos(angleOf(slot))];
 
@@ -64,9 +72,10 @@
   }
 
   // the polygon's corners: the lit pitch classes in their order round the face
-  function shapePoints(pcs) {
-    return [...pcs].sort((a, b) => slotOf(a) - slotOf(b)).map(pc => xyOf(slotOf(pc)));
+  function shapePoints(pcs, order) {
+    return [...pcs].sort((a, b) => slotOf(a, order) - slotOf(b, order)).map(pc => xyOf(slotOf(pc, order)));
   }
+  const GLIDE_MS = 450;   // the dots glide to a new order; matches .circle-node's transition
 
   function el(tag, attrs, parent) {
     const e = document.createElementNS(SVG, tag);
@@ -83,21 +92,26 @@
     const root = document.createElement("div");
     root.className = "circle-panel";
 
-    const svg = el("svg", { class: "circle-svg", viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img",
-      "aria-label": "Pitch circle: the notes sounding, by pitch class" });
+    // the host fills this with the order switch (it owns the preference)
+    const controls = document.createElement("div");
+    controls.className = "circle-controls";
+    root.appendChild(controls);
+
+    const svg = el("svg", { class: "circle-svg", viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img" });
     root.appendChild(svg);
 
     el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, svg);
     const shape = el("polygon", { class: "circle-shape", points: "" }, svg);
 
+    // each dot is drawn at the origin and moved into place by its group's CSS
+    // transform, so a change of order can glide every dot at once
     const nodes = [];
     for (let pc = 0; pc < 12; pc++) {
-      const [x, y] = xyOf(slotOf(pc));
       const g = el("g", { class: "circle-node" }, svg);
-      const ripple = el("circle", { class: "circle-ripple", cx: x, cy: y, r: DOT }, g);
-      const ring = el("circle", { class: "circle-root-ring", cx: x, cy: y, r: ROOT_RING }, g);
-      const dot = el("circle", { class: "circle-dot", cx: x, cy: y, r: DOT }, g);
-      const text = el("text", { class: "circle-label", x, y, "text-anchor": "middle", "dominant-baseline": "central" }, g);
+      const ripple = el("circle", { class: "circle-ripple", cx: 0, cy: 0, r: DOT }, g);
+      const ring = el("circle", { class: "circle-root-ring", cx: 0, cy: 0, r: ROOT_RING }, g);
+      const dot = el("circle", { class: "circle-dot", cx: 0, cy: 0, r: DOT }, g);
+      const text = el("text", { class: "circle-label", x: 0, y: 0, "text-anchor": "middle", "dominant-baseline": "central" }, g);
       text.textContent = SHARP_NAMES[pc];
       nodes.push({ g, ripple, ring, dot, text, cls: "", name: SHARP_NAMES[pc] });
     }
@@ -117,11 +131,24 @@
     root.appendChild(approxNote);
 
     let key = 0;
+    let order = "chromatic";
+    // the order the polygon is drawn in. It lags `order` through a glide: the shape stays on
+    // the dots' starting places while it fades out, and is redrawn once they have arrived.
+    let shapeOrder = order;
+    let glideT = null;
     let speller = () => null;      // replaced by setSpeller once devicemap exists
     let chordIsRhythm = false;     // the chord port is carrying the rhythm engine
     let chord = null;              // { name, rootPc } from the mirror's readout, or null
     let lastName = null, lastPoints = null, lastShapeCls = null, lastNameCls = null;
     const sounding = { chord: new Map(), harp: new Map() };   // midi -> count
+
+    function place() {
+      nodes.forEach((n, pc) => {
+        const [x, y] = xyOf(slotOf(pc, order));
+        n.g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      });
+      svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order: the notes sounding, by pitch class`);
+    }
 
     // pitch class -> the first sounding midi note on it, so a lit dot can wear that note's spelling
     function byPc(bag) {
@@ -146,7 +173,7 @@
         if (name !== n.name) { n.name = name; n.text.textContent = name; }
       });
 
-      const pts = chordPcs.size >= 2 ? shapePoints(chordPcs.keys()).map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") : "";
+      const pts = chordPcs.size >= 2 ? shapePoints(chordPcs.keys(), shapeOrder).map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ") : "";
       if (pts !== lastPoints) { lastPoints = pts; shape.setAttribute("points", pts); }
       const shapeCls = "circle-shape" + (chordIsRhythm ? " is-rhythm" : "");
       if (shapeCls !== lastShapeCls) { lastShapeCls = shapeCls; shape.setAttribute("class", shapeCls); }
@@ -160,6 +187,8 @@
       const nameCls = "circle-name" + (named ? " is-live" : "");
       if (nameCls !== lastNameCls) { lastNameCls = nameCls; nameText.setAttribute("class", nameCls); }
     }
+
+    place();
 
     function pluck(midi) {
       const r = nodes[pcOf(midi)].ripple;
@@ -186,6 +215,23 @@
         key = kk;
         refresh();
       },
+      // "chromatic" or "fifths". The dots glide to their new places while the shape steps
+      // aside, then it is redrawn through them: a polygon morphing between orders would
+      // pass through shapes that mean nothing.
+      // `instant` skips the glide (the first placement, before anything is on screen).
+      setOrder(o, instant) {
+        o = o === "fifths" ? "fifths" : "chromatic";
+        if (o === order) return;
+        order = o;
+        clearTimeout(glideT);
+        glideT = null;
+        place();
+        const settle = () => { glideT = null; shapeOrder = order; root.classList.remove("circle-moving"); refresh(); };
+        if (instant || reducedMotion()) { settle(); return; }
+        root.classList.add("circle-moving");
+        glideT = setTimeout(settle, GLIDE_MS);
+      },
+      controls,
       // a divided octave (19, 24, 31) only fits this face to the nearest semitone
       setApprox(on) { approxNote.hidden = !on; },
       // the mirror's current readout: { name, rootPc } or null. rootPc is null when the root sits
@@ -212,11 +258,12 @@
         return {
           lit: nodes.map(n => n.cls),
           labels: nodes.map(n => n.name),
+          order, moving: root.classList.contains("circle-moving"), transforms: nodes.map(n => n.g.style.transform),
           points: lastPoints, name: lastName, nameLive: lastNameCls === "circle-name is-live", shape: lastShapeCls,
         };
       },
     };
   }
 
-  window.PitchCircle = { create, plainChordName, _internals: { pcOf, label, shapePoints, xyOf } };
+  window.PitchCircle = { create, plainChordName, _internals: { pcOf, label, shapePoints, xyOf, slotOf } };
 })(window);

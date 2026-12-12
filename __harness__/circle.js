@@ -16,8 +16,10 @@
  *   - once a capture has let go of everything, nothing on the circle is lit
  *   - the root ring shows at some point in every capture (the hook is alive)
  *
- * plus unit checks on labels, rounding, reference counting, the rhythm style
- * and when the centre name is bright.
+ * Each capture also plays once in fifths order. Plus unit checks on labels,
+ * rounding, reference counting, the rhythm style, when the centre name is
+ * bright, and the fifths order itself (a fifth per step, the seven columns
+ * side by side, dots moved to match).
  *
  * Not covered: the captures are all chord-port, key of C, 12-TET, sharp button.
  * Harp notes, flat keys and divided tunings are only in the unit checks, and
@@ -92,6 +94,16 @@ function namedRootPc(name) {
   return ((pc % 12) + 12) % 12;
 }
 
+// a dot's place, read back from its group's transform, as the polygon writes a corner ("x,y")
+const dotXY = t => { const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(t || ""); return m ? `${m[1]},${m[2]}` : null; };
+// the polygon's corners are exactly where the lit chord dots are (true when nothing is lit too)
+function cornersOnDots(st) {
+  const corners = st.points ? st.points.split(" ") : [];
+  const dots = st.lit.map((cls, pc) => (/is-chord|is-rhythm/.test(cls) ? dotXY(st.transforms[pc]) : null)).filter(Boolean);
+  if (corners.length === 0) return dots.length < 2;
+  return corners.length === dots.length && corners.every(p => dots.includes(p));
+}
+
 const failures = [];
 const fail = msg => { if (failures.length < 40) failures.push(msg); };
 
@@ -129,6 +141,41 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
   if (c._state().nameLive) fail("the name dims once its root stops sounding, even with other notes on");
   c.setChord({ name: "C half-sharp", rootPc: null });
   if (c._state().lit.some(x => / is-root/.test(x))) fail("no root ring when the root has no pitch class");
+
+  // the fifths order: a fifth per step, every slot used once, F C G D A E B side by side
+  const { slotOf, xyOf } = PC._internals;
+  const fifths = [...Array(12).keys()].map(pc => slotOf(pc, "fifths"));
+  if (new Set(fifths).size !== 12) fail(`fifths order is not one pitch class per slot: ${fifths}`);
+  for (let pc = 0; pc < 12; pc++) {
+    if (slotOf((pc + 7) % 12, "fifths") !== (slotOf(pc, "fifths") + 1) % 12) fail(`a fifth above ${pc} is not the next slot`);
+  }
+  const cols = [5, 0, 7, 2, 9, 4, 11].map(pc => slotOf(pc, "fifths"));   // F C G D A E B
+  if (cols.join() !== "11,0,1,2,3,4,5") fail(`the seven columns are not side by side in fifths order: ${cols}`);
+  const ceg = shapePoints([0, 4, 7], "fifths").map(p => p.map(v => v.toFixed(1)).join());
+  const want = [0, 1, 4].map(slot => xyOf(slot).map(v => v.toFixed(1)).join());
+  if (ceg.join(" ") !== want.join(" ")) fail("C E G in fifths order should run C, G, E round the face");
+  const f = PC.create();
+  const at = pc => f._state().transforms[pc];
+  const gChromatic = at(7);
+  f.noteOn("chord", 60); f.noteOn("chord", 64); f.noteOn("chord", 67);
+  const chromaticPoints = f._state().points;
+  if (!cornersOnDots(f._state())) fail("the triad's corners sit on its dots");
+  f.setOrder("fifths");   // a glide
+  const [gx, gy] = xyOf(1);
+  if (at(7) !== `translate(${gx.toFixed(1)}px, ${gy.toFixed(1)}px)`) fail(`G should move to one o'clock in fifths order: ${at(7)}`);
+  if (f._state().order !== "fifths") fail("setOrder records the order");
+  if (!f._state().moving) fail("a glide marks the panel as moving, so the shape can step aside");
+  if (f._state().points !== chromaticPoints) fail("mid-glide, the shape stays on the dots' starting places");
+  advance(1000);
+  if (f._state().moving) fail("the glide ends");
+  if (!cornersOnDots(f._state())) fail("after the glide the shape is redrawn on the dots' new places");
+  f.setOrder("chromatic");
+  f.setOrder("fifths", true);   // an instant switch in the middle of a glide
+  if (f._state().moving) fail("an instant switch mid-glide clears the moving state");
+  if (!cornersOnDots(f._state())) fail("an instant switch mid-glide redraws the shape at once");
+  f.setOrder("chromatic", true);
+  if (at(7) !== gChromatic) fail("back to chromatic puts G back at seven o'clock");
+  if (f._state().points !== chromaticPoints) fail("back to chromatic draws the chromatic shape again");
   c.clear();
   if (c._state().lit.some(x => / is-/.test(x)) || c._state().points !== "") fail("clear() leaves nothing lit");
 }
@@ -137,12 +184,12 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
 const files = fs.readdirSync(__dirname).filter(f => /^neonpad-capture\d*\.json$/.test(f)).sort();
 const summary = [];
 const TRANSPOSE = 30;   // the transpose setting's address
-function replay(file, shift) {
+function replay(file, shift, order) {
   const cap = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
   const src = cap.patchFrom ? JSON.parse(fs.readFileSync(path.join(__dirname, cap.patchFrom), "utf8")).patch : cap.patch;
   const patch = Object.assign({}, src);
   patch[TRANSPOSE] = (patch[TRANSPOSE] || 0) + shift;
-  const tag = `${file} +${shift}`;
+  const tag = `${file} +${shift}${order ? " " + order : ""}`;
   const w = load();
   let circle = null, dm = null, readouts = 0, rootShown = 0;
   dm = w.DeviceMap.create({
@@ -160,6 +207,7 @@ function replay(file, shift) {
     },
   });
   circle = w.PitchCircle.create();
+  if (order) circle.setOrder(order, true);
   circle.setSpeller((role, midi) => dm.spellSounding(role, midi));
   dm.rebuild(); dm.setConnected(true); dm.rebuild();
   if (dm.readoutChord() !== null) fail(`${tag}: readoutChord is ${JSON.stringify(dm.readoutChord())} before anything was played`);
@@ -174,6 +222,7 @@ function replay(file, shift) {
     if (pcs.size !== lit.size || [...pcs].some(pc => !lit.has(pc))) fail(`${tag} at ${clock} ms: lit ${[...lit]} but sounding ${[...pcs]}`);
     const corners = st.points ? st.points.split(" ").length : 0;
     if (corners !== (pcs.size >= 2 ? pcs.size : 0)) fail(`${tag} at ${clock} ms: ${corners} corners for ${pcs.size} pitch classes`);
+    if (!cornersOnDots(st)) fail(`${tag} at ${clock} ms: the shape's corners ${st.points} are not on the lit dots`);
   }
   for (const [dt, role, on, raw] of cap.events) {
     const note = raw + shift;
@@ -196,6 +245,7 @@ function replay(file, shift) {
 for (const file of files) {
   let notes = 0, readouts = 0;
   for (let shift = 0; shift < 12; shift++) { const r = replay(file, shift); notes = r.notes; readouts += r.readouts; }
+  replay(file, 0, "fifths");   // the shape and lit checks hold in the other order too
   summary.push(`${file}: ${notes} notes at 12 transposes, ${readouts} readouts checked`);
 }
 

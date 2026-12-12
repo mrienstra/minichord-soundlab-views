@@ -28,6 +28,8 @@ window.Prefs = (function () {
     staffShow: { def: "on",      ok: v => v === "on" || v === "off" },
     // whether the pitch-class circle is shown beside the staff
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
+    // the pitch circle's order: a semitone per hour, or a fifth per hour
+    circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" },
     // names the player has given their own banks. The device has no room for
     // these, so they live here: twelve slots, "" meaning unnamed.
     bankNames: { def: [],        ok: v => Array.isArray(v) && v.length <= 12 && v.every(x => typeof x === "string") },

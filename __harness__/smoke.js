@@ -58,6 +58,13 @@ f.onload = () => setTimeout(() => {
     out.harpStrings = d.querySelectorAll(".dm-string").length;        // 12 strings
     out.circleDots = d.querySelectorAll(".play-views .circle-panel .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
+    const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg-btn"));
+    out.circleOrderBtns = orderBtns.length;
+    const gNode = () => (d.querySelectorAll(".circle-node")[7] || { style: {} }).style.transform;   // G
+    const gBefore = gNode();
+    (orderBtns.find(b => b.textContent === "Fifths") || { click() {} }).click();
+    out.circleOrderMoves = !!gBefore && gNode() !== gBefore;
+    (orderBtns.find(b => b.textContent === "Chromatic") || { click() {} }).click();   // leave the saved pref as found
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
     out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0;   // staff + circle are Play-only
@@ -101,6 +108,8 @@ function serve() {
         ["12 harp strings", r.harpStrings === 12, r.harpStrings],
         ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
+        ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
+        ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
         ["staff and circle hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
         ["graph canvases sized", r.canvases > 0, r.canvases],
         ["a graph painted pixels", r.painted === true, r.painted],
