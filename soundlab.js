@@ -180,6 +180,7 @@
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
     if (circleView) circleView.setKey(patch[35] || 0);
+    syncCircleChord();   // the staff's roman numeral is read in the key
     updateEdoNotice();
   };
   /* ---- focus view: Play with nothing but the parts the player picks ---------
@@ -273,11 +274,13 @@
   Prefs.subscribe("staffShow", () => focusSyncs.forEach(f => f()));
   Prefs.subscribe("circleShow", () => focusSyncs.forEach(f => f()));
 
-  // the pitch circle names the chord the mirror's readout names, and rings its root
+  // The views that name the chord take it from the mirror's readout: the pitch circle (its
+  // name, and a ring on its root) and the staff (its roman numeral in the key).
   function syncCircleChord() {
-    if (!circleView || !deviceMap || !deviceMap.readoutChord) return;
+    if (!deviceMap || !deviceMap.readoutChord) return;
     const c = deviceMap.readoutChord();
-    circleView.setChord(c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null);
+    if (circleView) circleView.setChord(c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null);
+    if (staffView && staffView.setChord) staffView.setChord(c && c.rootPc != null ? c : null);
   }
   let playRhythmRefresh = null; // repaint fn for the Play tab's own rhythm grid copy
   let playRhythmSetHead = null; // setPlayhead(step|null) for the Play rhythm grid (live sync)

@@ -10,6 +10,8 @@
  *
  *   - readoutChord's root pitch class is the pitch class its own name spells
  *     (F#7 roots on 6, G♭7 on 6), every time the readout changes
+ *   - its bassPc is the pitch class a slash name spells after the "/" (null
+ *     without one), and it gives the engine's chord type
  *   - readoutChord is null after a reset, before anything is read
  *   - while chord notes sound, the polygon has one corner per sounding pitch
  *     class, and the lit dots are exactly those pitch classes
@@ -269,6 +271,7 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
 /* ---- capture replays ------------------------------------------------------- */
 const files = fs.readdirSync(__dirname).filter(f => /^neonpad-capture\d*\.json$/.test(f)).sort();
 const summary = [];
+let slashTotal = 0;   // slash readings seen, so the bass check is known to have run
 const TRANSPOSE = 30;   // the transpose setting's address
 function replay(file, shift, order) {
   const cap = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
@@ -277,7 +280,7 @@ function replay(file, shift, order) {
   patch[TRANSPOSE] = (patch[TRANSPOSE] || 0) + shift;
   const tag = `${file} +${shift}${order ? " " + order : ""}`;
   const w = load();
-  let circle = null, dm = null, readouts = 0, rootShown = 0;
+  let circle = null, dm = null, readouts = 0, rootShown = 0, slashes = 0;
   dm = w.DeviceMap.create({
     getPatch: () => patch, getHue: () => 210,
     onLabels: () => {
@@ -288,6 +291,11 @@ function replay(file, shift, order) {
         const name = w.PitchCircle.plainChordName(r.html);
         const want = namedRootPc(name);
         if (want !== r.rootPc) fail(`${tag} at ${clock} ms: readout ${name} spells root ${want}, readoutChord says ${r.rootPc}`);
+        const slash = name.split("/")[1];
+        const wantBass = slash ? namedRootPc(slash) : null;
+        if (wantBass !== r.bassPc) fail(`${tag} at ${clock} ms: readout ${name} spells bass ${wantBass}, readoutChord says ${r.bassPc}`);
+        if (typeof r.type !== "string" || !r.type) fail(`${tag} at ${clock} ms: readoutChord gives no type for ${name}`);
+        if (slash) slashes++;
       }
       circle.setChord(r ? { name: w.PitchCircle.plainChordName(r.html), rootPc: r.rootPc } : null);
     },
@@ -327,14 +335,16 @@ function replay(file, shift, order) {
   if (chordBag.size === 0 && end.lit.some(x => / is-/.test(x))) fail(`${tag}: still lit after the last release: ${end.lit.join("|")}`);
   if (!readouts) fail(`${tag}: the readout never named a chord`);
   if (!rootShown) fail(`${tag}: the root ring never showed`);
-  return { notes: cap.events.length, readouts, rootShown };
+  return { notes: cap.events.length, readouts, rootShown, slashes };
 }
 for (const file of files) {
   let notes = 0, readouts = 0;
-  for (let shift = 0; shift < 12; shift++) { const r = replay(file, shift); notes = r.notes; readouts += r.readouts; }
+  for (let shift = 0; shift < 12; shift++) { const r = replay(file, shift); notes = r.notes; readouts += r.readouts; slashTotal += r.slashes; }
   replay(file, 0, "fifths");   // the shape and lit checks hold in the other order too, with degrees and root up on
   summary.push(`${file}: ${notes} notes at 12 transposes, ${readouts} readouts checked`);
 }
+
+if (!slashTotal) fail("no capture produced a slash chord, so readoutChord's bass went unchecked");
 
 if (failures.length) {
   console.log("circle: FAILED");

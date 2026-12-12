@@ -96,7 +96,15 @@ f.onload = () => setTimeout(() => {
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
     out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0;   // staff + circle are Play-only
     out.undefinedText = (d.body.textContent.match(/undefined/g) || []).length;
-    document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
+    // the staff's roman numeral, from the mirror's readout: play a D#7 voicing and look a
+    // moment later (the readout names a chord once its voices have had time to land)
+    const ctl = w.SoundLab.controller, d7 = [63, 67, 70, 73];
+    d7.forEach(n => ctl.onNoteEvent("chord", "on", n, 100, 1));
+    setTimeout(() => {
+      out.staffRoman = (d.querySelector(".staff-analysis") || {}).textContent || "";
+      d7.forEach(n => ctl.onNoteEvent("chord", "off", n, 0, 1));
+      document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
+    }, 300);
   } catch (e) {
     document.getElementById("out").textContent = "RESULT " + JSON.stringify({ fatal: String(e) });
   }
@@ -134,6 +142,7 @@ function serve() {
         ["21 chord pads", r.playGrid === 21, r.playGrid],
         ["12 harp strings", r.harpStrings === 12, r.harpStrings],
         ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
+        ["the staff shows the chord's roman numeral", r.staffRoman !== "", JSON.stringify(r.staffRoman)],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
