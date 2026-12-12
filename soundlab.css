@@ -447,7 +447,7 @@ html.device-collapsed .left-toggle-row { margin: 0; }
 .about-card b { color: var(--text-strong); }
 .about-card a { color: var(--accent); font-weight: 700; text-decoration: none; }
 .about-card a:hover { text-decoration: underline; }
-.devicemap-root, .play-rhythm-wrap, .play-settings, .play-sep, .play-mirror-head, .play-triggers { display: none; }
+.devicemap-root, .play-rhythm-wrap, .play-settings, .play-sep, .play-mirror-head, .play-triggers, .play-views { display: none; }
 .layout.devicemap .devicemap-root,
 .layout.devicemap .play-rhythm-wrap,
 .layout.devicemap .play-settings,
@@ -2147,6 +2147,59 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
   font-style: italic;
   font-weight: 600;
 }
+
+/* ---- the staff and the pitch circle share a row under the mirror ---------
+   Side by side when the column is wide enough, one above the other when not. */
+.layout.devicemap .play-views { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.play-views > .staff-panel { flex: 2 1 15rem; min-width: 0; }
+.play-views > .circle-panel { flex: 1 1 9rem; min-width: 0; max-width: 18rem; }
+
+/* ---- live pitch circle ----------------------------------------------------
+   Twelve dots round a clock face (circle.js). Chord voices fill their dot and
+   join into a shape, harp strings ring theirs with a dashed outline, the
+   rhythm engine's notes are the dimmer third colour, and the chord's root wears
+   a second ring. Fill, dash and ring tell the roles apart without colour. */
+.circle-panel {
+  --harp-note: #4ea8de;
+  background: var(--panel);
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.circle-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
+.circle-track { fill: none; stroke: var(--line); stroke-width: 1; }
+.circle-shape { fill: var(--accent); fill-opacity: 0.14; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.circle-shape.is-rhythm { fill: none; stroke: var(--rhythm-note, #c08a52); opacity: 0.75; }
+
+.circle-dot { fill: var(--panel); stroke: var(--line); stroke-width: 1; transition: fill 0.12s, stroke 0.12s; }
+.circle-label { fill: var(--text-dim); font-family: var(--font); font-size: 14px; font-weight: 600; }
+.circle-root-ring { fill: none; stroke: none; stroke-width: 1.5; }
+.circle-ripple { fill: none; stroke: var(--harp-note); stroke-width: 1.5; opacity: 0; transform-box: fill-box; transform-origin: center; }
+
+.circle-node.is-chord .circle-dot { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2; }
+.circle-node.is-chord .circle-label { fill: var(--accent); font-weight: 700; }
+.circle-node.is-rhythm .circle-dot { fill: var(--panel-2); stroke: var(--rhythm-note, #c08a52); stroke-width: 2; opacity: 0.8; }
+.circle-node.is-rhythm .circle-label { fill: var(--rhythm-note, #c08a52); }
+.circle-node.is-harp .circle-dot { stroke: var(--harp-note); stroke-width: 2.5; stroke-dasharray: 4 2.5; }
+.circle-node.is-harp:not(.is-chord, .is-rhythm) .circle-label { fill: var(--harp-note); font-weight: 700; }
+.circle-node.is-root .circle-root-ring { stroke: var(--text); }
+
+/* the readout's chord: dim once nothing is sounding, so it reads as "last played" */
+.circle-name { fill: var(--text-faint); font-family: var(--font); font-size: 26px; font-weight: 700; }
+.circle-name.is-live { fill: var(--accent); }
+
+.circle-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center;
+  font-size: 0.64rem; color: var(--text-dim); margin-top: 1px;
+}
+.circle-legend b { font-weight: 600; }
+.circle-legend .k-chord { color: var(--accent); }
+.circle-legend .k-harp  { color: var(--harp-note); }
+.circle-legend .k-rhythm { color: var(--rhythm-note, #c08a52); opacity: 0.8; }
+.circle-legend .k-root { color: var(--text); }
+.circle-approx { margin-top: 2px; font-size: 0.64rem; line-height: 1.4; color: var(--text-dim); text-align: center; }
 
 /* the cached banks no longer match the device */
 .bank-sheet-stale {

@@ -169,13 +169,25 @@
   const overviewProfiles = []; // {el, voice} per-voice profile cards in the dashboard
   let deviceMap = null;        // live "Play" view (devicemap.js), mounted in render()
   let staffView = null;        // live notation under the mirror (staff.js)
+  let circleView = null;       // live pitch-class circle beside the staff (circle.js)
   // The staff keeps its own key rather than reading the patch, so every path that
   // replaces the patch has to tell it. Missing one leaves the staff drawing the
   // key it was last told about: no signature and sharp spelling if that was C.
   // setKey early-returns when the key is unchanged, so calling this freely is free.
   // every whole-patch load (device dump, preset, undo) passes through here, so
   // the note about what the staff can show in 19, 24 and 31 follows along with the key
-  const syncStaffKey = () => { if (staffView) staffView.setKey(patch[35] || 0); updateEdoNotice(); };
+  // The pitch circle labels its resting dots by the same key, so it rides along.
+  const syncStaffKey = () => {
+    if (staffView) staffView.setKey(patch[35] || 0);
+    if (circleView) circleView.setKey(patch[35] || 0);
+    updateEdoNotice();
+  };
+  // the pitch circle names the chord the mirror's readout names, and rings its root
+  function syncCircleChord() {
+    if (!circleView || !deviceMap || !deviceMap.readoutChord) return;
+    const c = deviceMap.readoutChord();
+    circleView.setChord(c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null);
+  }
   let playRhythmRefresh = null; // repaint fn for the Play tab's own rhythm grid copy
   let playRhythmSetHead = null; // setPlayhead(step|null) for the Play rhythm grid (live sync)
   const rhythmHelpUpdaters = []; // per-grid fns that re-word the play/pause help for live vs learning mode
@@ -212,8 +224,10 @@
   // the exact pitch. Unlike single-port mode this doesn't disable anything, it
   // only says what's missing and offers the switch.
   function updateEdoNotice() {
-    if (!edoNoticeEl) return;
     const divided = patch[237] === 10 || patch[237] === 11;
+    // the circle has twelve places whatever MPE says, so it notes any divided octave
+    if (circleView) circleView.setApprox(divided);
+    if (!edoNoticeEl) return;
     edoNoticeEl.classList.toggle("on", divided && patch[110] !== 1);
   }
 
@@ -323,14 +337,28 @@
       middleRoot.appendChild(deviceMap.el);
       if (deviceMap.setHarpShape) deviceMap.setHarpShape(Prefs.get("harpShape"));
       if (deviceMap.setSpelling) deviceMap.setSpelling(Prefs.get("spelling"));
+      // the staff and the pitch circle share a row under the mirror, and wrap
+      // to one above the other when the column is narrow
+      // (render can run again; reuse the row rather than leave an empty one behind)
+      let playViews = middleRoot.querySelector(".play-views");
+      if (!playViews) { playViews = document.createElement("div"); playViews.className = "play-views"; }
+      middleRoot.appendChild(playViews);
       if (!staffView && window.Staff) staffView = window.Staff.create();
+      if (!circleView && window.PitchCircle) circleView = window.PitchCircle.create();
+      const speller = (role, midi) => deviceMap ? deviceMap.spellSounding(role, midi) : null;
       if (staffView) {
-        middleRoot.appendChild(staffView.el);
-        syncStaffKey();
-        staffView.setSpeller((role, midi) => deviceMap ? deviceMap.spellSounding(role, midi) : null);
+        playViews.appendChild(staffView.el);
+        staffView.setSpeller(speller);
         staffView.el.hidden = Prefs.get("staffShow") === "off";
-        if (staffView.fit && !staffView.el.hidden) staffView.fit();
       }
+      if (circleView) {
+        playViews.appendChild(circleView.el);
+        circleView.setSpeller(speller);
+        circleView.el.hidden = Prefs.get("circleShow") === "off";
+        syncCircleChord();
+      }
+      syncStaffKey();
+      if (staffView && staffView.fit && !staffView.el.hidden) staffView.fit();
       updatePortNotice();
       updateEdoNotice();
     }
@@ -598,11 +626,14 @@
   Prefs.subscribe("spelling", v => {
     if (deviceMap && deviceMap.setSpelling) deviceMap.setSpelling(v);
     if (staffView && staffView.reflow) staffView.reflow();
-  });  Prefs.subscribe("staffShow", v => {
+    if (circleView) circleView.reflow();
+  });
+  Prefs.subscribe("staffShow", v => {
     if (!staffView) return;
     staffView.el.hidden = v === "off";
     if (v !== "off" && staffView.fit) staffView.fit();
   });
+  Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {
@@ -888,6 +919,7 @@
       // the staff colours rhythm notes differently; reconciled here too so it can
       // never get stuck on if an unlock path is ever missed
       if (staffView && staffView.setRhythm) staffView.setRhythm(locked && connected());
+      if (circleView) circleView.setRhythm(locked && connected());
       if (paused) { setHead(-1); tickT = setTimeout(tick, 30); return; }   // playhead off in both modes
       if (connected()) {
         if (locked) {
@@ -3148,6 +3180,9 @@
     ], "harpShape"));    pop.appendChild(prefRow("Notation", "Show a staff under the Play mirror with what you are playing, its key signature and the chord's roman numeral.", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "staffShow"));
+    pop.appendChild(prefRow("Pitch circle", "Show a circle beside the staff with the twelve notes round it: the chord's notes join into a shape, the harp's ripple, and the chord's root is ringed.", [
+      { label: "Show", value: "on" }, { label: "Hide", value: "off" },
+    ], "circleShow"));
     pop.appendChild(prefRow("Microtonal spelling", "How the just chords are named on the staff and in the readout, most of all in 19 and 31. The other chords always spell by degree. In 19 and 31, MPE output must be on for the staff to show the microtonal notation: plain MIDI arrives rounded to the nearest semitone.", [
       { label: "Degree", value: "degree", title: "Each tone keeps its degree's letter and takes whatever accidental lands it on the step that sounds: the harmonic seventh over C is a B, three-quarter-flat in 31 (default)" },
       { label: "Meantone", value: "meantone", title: "The Huygens-Fokker convention: 7 is ten fifths up the chain, so 7/4 is an augmented sixth (A#), 7/6 an augmented second (D#), 9/7 a diminished fourth (F-flat). 11 and 13 keep the degree spelling" },
@@ -6905,6 +6940,7 @@
     controller.onConnectionChange = (connected, msg) => {
       if (!connected) updateConnectionUI(false, autoConnecting ? "" : msg);
       if (deviceMap) deviceMap.setConnected(connected);
+      if (!connected && circleView) circleView.clear();   // nothing sounds once the device is gone
       midiRec.connection(connected);
     };
     controller.onDataReceived = data => loadFromDevice(data);
@@ -6916,6 +6952,9 @@
       if (deviceMap) deviceMap.onNote(role, type, note, vel, channel);
       if (staffView) {
         if (type === "on") staffView.noteOn(role, note); else staffView.noteOff(role, note);
+      }
+      if (circleView) {
+        if (type === "on") circleView.noteOn(role, note); else circleView.noteOff(role, note);
       }
       if (role === "chord") rhythmSync.onChordNote(type, note);
     };
@@ -7003,7 +7042,8 @@
   if (window.DeviceMap) deviceMap = window.DeviceMap.create({
     // the engine works out the chord after a short delay, so the staff re-places
     // its notes once the spelling is known rather than guessing at note-on
-    onLabels: () => { if (staffView) staffView.reflow(); },
+    // The circle takes its chord name and root from the same readout.
+    onLabels: () => { if (staffView) staffView.reflow(); syncCircleChord(); },
     getPatch: () => patch,
     getHue: () => effectiveHue(),
     onChord: ev => window.Triggers.feedChord(ev),

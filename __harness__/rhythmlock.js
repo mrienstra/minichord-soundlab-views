@@ -74,7 +74,7 @@ function detector(patch) {
     Date: { now: () => clock }, setTimeout: setT, clearTimeout: clrT, Math, Set, Map, Array, Object,
     controller: { isConnected: () => true }, patch,
     RHYTHM_BASE: 220, RHYTHM_STEPS: 16, RHYTHM_ROWS: 7,
-    playRhythmSetHead: null, staffView: null,
+    playRhythmSetHead: null, staffView: null, circleView: null,
     deviceMap: {
       setRhythmActive(on) { if (on && seen.lockedAt == null) seen.lockedAt = clock; },
       showRhythmChord() {},

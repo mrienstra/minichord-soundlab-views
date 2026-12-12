@@ -1,0 +1,208 @@
+"use strict";
+/* Checks the pitch circle (circle.js) against real device captures.
+ *
+ * Every neonpad capture is replayed through the Play mirror and the circle
+ * together, wired the way soundlab.js wires them: notes go to both, and on each
+ * onLabels the circle takes the mirror's readoutChord. Each capture is played
+ * as recorded and again at every transpose from +1 to +11 (every note moved up,
+ * the transpose setting to match), so the roots cover all twelve pitch classes
+ * and both sharp and flat spellings (F#, G♭). The checks:
+ *
+ *   - readoutChord's root pitch class is the pitch class its own name spells
+ *     (F#7 roots on 6, G♭7 on 6), every time the readout changes
+ *   - readoutChord is null after a reset, before anything is read
+ *   - while chord notes sound, the polygon has one corner per sounding pitch
+ *     class, and the lit dots are exactly those pitch classes
+ *   - once a capture has let go of everything, nothing on the circle is lit
+ *   - the root ring shows at some point in every capture (the hook is alive)
+ *
+ * plus unit checks on labels, rounding, reference counting, the rhythm style
+ * and when the centre name is bright.
+ *
+ * Not covered: the captures are all chord-port, key of C, 12-TET, sharp button.
+ * Harp notes, flat keys and divided tunings are only in the unit checks, and
+ * namedRootPc reads names as twelve-note names.
+ *
+ * Run by `npm test`. Exits non-zero on any mismatch.
+ */
+const fs = require("fs"), vm = require("vm"), path = require("path");
+
+/* ---- virtual clock (as capture.js) ---------------------------------------- */
+let clock = 0, seq = 0, timers = [];
+const setT = (fn, ms) => { const t = { fn, due: clock + (ms || 0), seq: seq++, dead: false }; timers.push(t); return t; };
+const clrT = t => { if (t) t.dead = true; };
+function advance(ms) {
+  const target = clock + ms;
+  for (;;) {
+    let next = null;
+    for (const t of timers) if (!t.dead && t.due <= target && (!next || t.due < next.due || (t.due === next.due && t.seq < next.seq))) next = t;
+    if (!next) break;
+    clock = next.due; next.dead = true; next.fn();
+  }
+  clock = target;
+  timers = timers.filter(t => !t.dead);
+}
+
+/* ---- the minimum DOM devicemap and the circle build into ------------------ */
+function makeEl(tag) {
+  const classes = new Set();
+  const attrs = {};
+  return {
+    tagName: tag, nodeKids: [], className: "", textContent: "", title: "", type: "", innerHTML: "", value: "",
+    hidden: false, offsetWidth: 0, attrs,
+    style: { setProperty() {}, removeProperty() {}, display: "", animation: "" },
+    classList: {
+      add: (...c) => c.forEach(x => x && classes.add(x)),
+      remove: (...c) => c.forEach(x => classes.delete(x)),
+      contains: x => classes.has(x),
+      toggle: x => (classes.has(x) ? (classes.delete(x), false) : (classes.add(x), true)),
+      _classes: classes,
+    },
+    addEventListener() {}, removeEventListener() {},
+    setAttribute(k, v) { attrs[k] = String(v); }, removeAttribute(k) { delete attrs[k]; },
+    appendChild(c) { this.nodeKids.push(c); return c; },
+    append(...cs) { cs.forEach(c => this.nodeKids.push(c)); },
+    remove() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+  };
+}
+const document = {
+  createElement: makeEl, createElementNS: (ns, tag) => makeEl(tag),
+  createTextNode: t => ({ textContent: t, nodeKids: [] }),
+  documentElement: { classList: { contains: () => false } },
+};
+const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+const engineSrc = read("devicemap.js"), circleSrc = read("circle.js");
+function load() {   // a fresh engine and circle per capture: no state carries over
+  const window = { PLAY_DEBUG: false };
+  const sandbox = { window, document, console: { log() {}, info() {}, warn() {}, error() {} },
+    setTimeout: setT, clearTimeout: clrT, Date: { now: () => clock }, Math, JSON, Set, Map, Array, Object, String, Number };
+  vm.createContext(sandbox);
+  vm.runInContext(engineSrc, sandbox, { filename: "devicemap.js" });
+  vm.runInContext(circleSrc, sandbox, { filename: "circle.js" });
+  return window;
+}
+
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// the root a chord name spells: its letter and the accidentals straight after it
+function namedRootPc(name) {
+  const m = /^([A-G])([#x♭]*)/.exec(name);
+  if (!m) return null;
+  let pc = LETTER_PC[m[1]];
+  for (const ch of m[2]) pc += ch === "#" ? 1 : ch === "x" ? 2 : -1;
+  return ((pc % 12) + 12) % 12;
+}
+
+const failures = [];
+const fail = msg => { if (failures.length < 40) failures.push(msg); };
+
+/* ---- unit checks ----------------------------------------------------------- */
+{
+  const PC = load().PitchCircle;
+  const { pcOf, label, shapePoints } = PC._internals;
+  if (pcOf(61) !== 1 || pcOf(60.4) !== 0 || pcOf(60.6) !== 1 || pcOf(-1) !== 11) fail("pcOf rounding/wrapping");
+  if (label(1, 0, null) !== "C#") fail(`resting label in C: ${label(1, 0, null)}`);
+  if (label(1, 6, null) !== "D♭") fail(`resting label in a flat key: ${label(1, 6, null)}`);
+  if (label(5, 0, { letter: 2, alt: 1 }) !== "E#") fail("a sounding E# keeps its spelling");
+  if (label(7, 0, { letter: 3, alt: 2 }) !== "Fx") fail("a sounding F double sharp keeps its spelling");
+  if (label(1, 0, { letter: 0, alt: 0.5 }) !== "C#") fail("a quarter tone falls back to the resting label");
+  if (shapePoints([7, 0, 4]).length !== 3) fail("shapePoints corner count");
+  if (PC.plainChordName('F#<sub class="dm-ro-oct">3</sub>m7/C#') !== "F#m7/C#") fail("plainChordName strips the octave");
+
+  const c = PC.create();
+  c.noteOn("chord", 60); c.noteOn("chord", 60); c.noteOff("chord", 60);
+  if (!/is-chord/.test(c._state().lit[0])) fail("a note sounding twice stays lit after one note-off");
+  c.noteOff("chord", 60);
+  if (/is-chord/.test(c._state().lit[0])) fail("a note goes dark once every voice on it has let go");
+  c.noteOn("harp", 64);
+  if (!/is-harp/.test(c._state().lit[4]) || /is-chord/.test(c._state().lit[4])) fail("a harp note lights as harp only");
+  c.setChord({ name: "C", rootPc: 0 });
+  if (/is-root/.test(c._state().lit[0])) fail("the root ring needs its note to be sounding");
+  c.noteOn("chord", 48);
+  if (!/is-root/.test(c._state().lit[0])) fail("the root ring shows on a sounding root");
+  if (!c._state().nameLive) fail("the name is bright while its root sounds");
+  c.noteOn("chord", 52);   // E added under the same notes: the shape changes, not the role
+  c.setRhythm(true);
+  if (!/is-rhythm/.test(c._state().lit[0])) fail("rhythm-engine chord notes light as rhythm");
+  if (c._state().shape !== "circle-shape is-rhythm") fail("the shape follows a rhythm toggle even when the notes do not change");
+  c.noteOff("chord", 48); c.noteOff("chord", 60 - 12);
+  c.setChord({ name: "C", rootPc: 0 });
+  if (c._state().nameLive) fail("the name dims once its root stops sounding, even with other notes on");
+  c.setChord({ name: "C half-sharp", rootPc: null });
+  if (c._state().lit.some(x => / is-root/.test(x))) fail("no root ring when the root has no pitch class");
+  c.clear();
+  if (c._state().lit.some(x => / is-/.test(x)) || c._state().points !== "") fail("clear() leaves nothing lit");
+}
+
+/* ---- capture replays ------------------------------------------------------- */
+const files = fs.readdirSync(__dirname).filter(f => /^neonpad-capture\d*\.json$/.test(f)).sort();
+const summary = [];
+const TRANSPOSE = 30;   // the transpose setting's address
+function replay(file, shift) {
+  const cap = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
+  const src = cap.patchFrom ? JSON.parse(fs.readFileSync(path.join(__dirname, cap.patchFrom), "utf8")).patch : cap.patch;
+  const patch = Object.assign({}, src);
+  patch[TRANSPOSE] = (patch[TRANSPOSE] || 0) + shift;
+  const tag = `${file} +${shift}`;
+  const w = load();
+  let circle = null, dm = null, readouts = 0, rootShown = 0;
+  dm = w.DeviceMap.create({
+    getPatch: () => patch, getHue: () => 210,
+    onLabels: () => {
+      if (!circle) return;
+      const r = dm.readoutChord();
+      if (r) {
+        readouts++;
+        const name = w.PitchCircle.plainChordName(r.html);
+        const want = namedRootPc(name);
+        if (want !== r.rootPc) fail(`${tag} at ${clock} ms: readout ${name} spells root ${want}, readoutChord says ${r.rootPc}`);
+      }
+      circle.setChord(r ? { name: w.PitchCircle.plainChordName(r.html), rootPc: r.rootPc } : null);
+    },
+  });
+  circle = w.PitchCircle.create();
+  circle.setSpeller((role, midi) => dm.spellSounding(role, midi));
+  dm.rebuild(); dm.setConnected(true); dm.rebuild();
+  if (dm.readoutChord() !== null) fail(`${tag}: readoutChord is ${JSON.stringify(dm.readoutChord())} before anything was played`);
+  if (circle._state().name) fail(`${tag}: the circle names ${circle._state().name} before anything was played`);
+
+  const chordBag = new Map();
+  function look() {
+    const st = circle._state();
+    if (st.lit.some(x => / is-root/.test(x))) rootShown++;
+    const pcs = new Set([...chordBag.keys()].map(m => ((m % 12) + 12) % 12));
+    const lit = new Set(st.lit.map((x, pc) => (/is-chord|is-rhythm/.test(x) ? pc : -1)).filter(pc => pc >= 0));
+    if (pcs.size !== lit.size || [...pcs].some(pc => !lit.has(pc))) fail(`${tag} at ${clock} ms: lit ${[...lit]} but sounding ${[...pcs]}`);
+    const corners = st.points ? st.points.split(" ").length : 0;
+    if (corners !== (pcs.size >= 2 ? pcs.size : 0)) fail(`${tag} at ${clock} ms: ${corners} corners for ${pcs.size} pitch classes`);
+  }
+  for (const [dt, role, on, raw] of cap.events) {
+    const note = raw + shift;
+    advance(dt);
+    dm.onNote(role, on ? "on" : "off", note);
+    if (on) circle.noteOn(role, note); else circle.noteOff(role, note);
+    if (role === "chord") {
+      const n = (chordBag.get(note) || 0) + (on ? 1 : -1);
+      if (n > 0) chordBag.set(note, n); else chordBag.delete(note);
+    }
+    look();
+  }
+  advance(2500);
+  const end = circle._state();
+  if (chordBag.size === 0 && end.lit.some(x => / is-/.test(x))) fail(`${tag}: still lit after the last release: ${end.lit.join("|")}`);
+  if (!readouts) fail(`${tag}: the readout never named a chord`);
+  if (!rootShown) fail(`${tag}: the root ring never showed`);
+  return { notes: cap.events.length, readouts, rootShown };
+}
+for (const file of files) {
+  let notes = 0, readouts = 0;
+  for (let shift = 0; shift < 12; shift++) { const r = replay(file, shift); notes = r.notes; readouts += r.readouts; }
+  summary.push(`${file}: ${notes} notes at 12 transposes, ${readouts} readouts checked`);
+}
+
+if (failures.length) {
+  console.log("circle: FAILED");
+  failures.forEach(f => console.log("  " + f));
+  process.exit(1);
+}
+summary.forEach(s => console.log("circle " + s));
+console.log("circle: labels, counting and the readout root all agree");

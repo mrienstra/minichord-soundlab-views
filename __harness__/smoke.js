@@ -56,8 +56,11 @@ f.onload = () => setTimeout(() => {
     d.querySelector('#view-switch .view-btn[data-view="play"]').click();
     out.playGrid = d.querySelectorAll(".dm-chord").length;            // 21 chord pads
     out.harpStrings = d.querySelectorAll(".dm-string").length;        // 12 strings
+    out.circleDots = d.querySelectorAll(".play-views .circle-panel .circle-node").length;   // 12 pitch classes
+    out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
+    out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0;   // staff + circle are Play-only
     out.undefinedText = (d.body.textContent.match(/undefined/g) || []).length;
     document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
   } catch (e) {
@@ -96,6 +99,9 @@ function serve() {
         ["no fatal driver error", !r.fatal, r.fatal],
         ["21 chord pads", r.playGrid === 21, r.playGrid],
         ["12 harp strings", r.harpStrings === 12, r.harpStrings],
+        ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
+        ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
+        ["staff and circle hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
         ["graph canvases sized", r.canvases > 0, r.canvases],
         ["a graph painted pixels", r.painted === true, r.painted],
         ["8 about cards", r.aboutCards === 8, r.aboutCards],
