@@ -2689,7 +2689,8 @@
     // the double tap's value controls mirror whatever their targets are, so picking
     // a new target has to redraw them
     if (p && (p.addr === 200 || p.addr === 209 || p.addr === 211)) render();
-    updatePairWarnings();          // any setting can make a pair do nothing, or something again    if (p && p.addr === 35) syncStaffKey();
+    updatePairWarnings();          // any setting can make a pair do nothing, or something again
+    if (p && p.addr === 35) syncStaffKey();
     if (p && (p.addr === 108 || p.addr === 110)) updatePortNotice();   // MPE makes single-port mode readable
     if (p && (p.addr === 237 || p.addr === 110)) updateEdoNotice();    // 19, 24 and 31 need MPE for exact pitches
     // re-fingerprint after the edit settles (undo/redo identifies itself at
