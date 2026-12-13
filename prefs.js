@@ -39,6 +39,8 @@ window.Prefs = (function () {
     circleOctaves: { def: false, ok: v => typeof v === "boolean" },
     // the pitch circle leaves a fading outline of the last held chord
     circleTrail: { def: true,    ok: v => typeof v === "boolean" },
+    // widths the player has given the focus view's parts, by part (mirror, staff, circle, strip, rhythm)
+    focusSizes: { def: {},       ok: v => !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(n => Number.isFinite(n) && n > 0) },
     // the pitch circle's order: a semitone per hour, or a fifth per hour
     circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" || v === "both" },
     // names the player has given their own banks. The device has no room for

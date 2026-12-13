@@ -221,7 +221,8 @@
     const refocus = !opts || opts.refocus !== false;
     if (on && activeViewId !== "play") setActiveView("play");
     playFocus = on;
-    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); }   // first in the column (render may have rebuilt it)
+    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); attachResizers(); }   // first in the column (render may have rebuilt it)
+    else Object.values(resizers).forEach(r => r.cancel());   // a drag in progress goes back, unsaved
     document.body.classList.toggle("play-focus", on);
     applyFocusHide();
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -287,6 +288,43 @@
     focusBarEl.appendChild(exit);
   }
   Prefs.subscribe("focusHide", applyFocusHide);
+
+  /* Resizing, in the focus view only: a grip in each part's corner sets its width, snapped
+   * to 16 px (resize.js). Sizes live in the focusSizes pref, one per part, and only the
+   * focus view's CSS reads them, so the full Play view keeps its own layout. */
+  const resizers = {};   // part -> { el, sync }
+  function focusParts() {
+    return [
+      { key: "mirror", label: "the pads and harp", el: deviceMap && deviceMap.el, min: 320 },
+      { key: "staff", label: "the notation", el: staffView && staffView.el, min: 240 },
+      // one size for a single circle and another for the pair (Both), which is twice as wide
+      { key: () => (circleView && circleView.el.classList.contains("has-pair") ? "circlePair" : "circle"),
+        label: "the pitch circle", el: circleView && circleView.el, min: 160 },
+      { key: "strip", label: "the chord history", el: stripView && stripView.el, min: 240 },
+      { key: "rhythm", label: "the rhythm steps", el: playRhythmWrap, min: 352 },
+    ];
+  }
+  function attachResizers() {
+    if (!window.Resize) return;
+    // the room the column has, less its padding: no part is sized past it
+    const room = () => { const cs = getComputedStyle(middleRoot); return middleRoot.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); };
+    focusParts().forEach(p => {
+      const id = p.label;   // one resizer per part, whatever key its size is saved under
+      if (!p.el || (resizers[id] && resizers[id].el === p.el)) return;   // render can replace an element
+      const key = () => (typeof p.key === "function" ? p.key() : p.key);
+      resizers[id] = window.Resize.attach(p.el, {
+        label: p.label, step: 16, min: p.min, max: room,
+        get: () => Prefs.get("focusSizes")[key()],
+        set: w => {
+          const sizes = Object.assign({}, Prefs.get("focusSizes"));
+          if (w == null) delete sizes[key()]; else sizes[key()] = w;
+          Prefs.set("focusSizes", sizes);
+        },
+      });
+    });
+  }
+  Prefs.subscribe("circleOrder", () => Object.values(resizers).forEach(r => r.sync()));   // single and pair sizes differ
+  Prefs.subscribe("focusSizes", () => Object.values(resizers).forEach(r => r.sync()));
   Prefs.subscribe("staffShow", () => focusSyncs.forEach(f => f()));
   Prefs.subscribe("circleShow", () => focusSyncs.forEach(f => f()));
   Prefs.subscribe("stripShow", () => focusSyncs.forEach(f => f()));
@@ -538,6 +576,7 @@
       updateEdoNotice();
     }
     buildPlayExtras();   // Play tab: rhythm grid under the keyboard + note settings on the right
+    if (playFocus) attachResizers();   // a part render replaced gets its grip back
     buildAboutPanel();   // About view: one prose panel, shown by .layout.about
     renderDomainSwitch();
     setActiveDomain("overview");      // initialise Customize's internals (tabs, sections)

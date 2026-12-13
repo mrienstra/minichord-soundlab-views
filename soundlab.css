@@ -2204,6 +2204,34 @@ body.play-focus .play-views > .circle-panel.has-pair { max-width: 56rem; }
 body.play-focus .staff-svg { max-height: 26vh; }
 body.play-focus .circle-svg { max-height: 30vh; }
 
+/* resizing (resize.js), in the focus view only: a grip in each part's corner, and the
+   width it sets (--rs-w on .rs-sized). The rules are anchored on #middle-content to
+   out-rank the Play layout's flex and max-width rules; a sized staff or circle drops
+   its screen-height cap, so it can grow; the column's own parts centre when sized. */
+.rs-handle { display: none; }
+body.play-focus #middle-content .rs-handle {
+  display: block; position: absolute; right: 3px; bottom: 3px; z-index: 3;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 3px;
+  background: linear-gradient(135deg, transparent 0 50%, var(--text-dim) 50% 58%, transparent 58% 68%, var(--text-dim) 68% 76%, transparent 76%);
+  cursor: nwse-resize; touch-action: none; opacity: 0.55;
+}
+body.play-focus #middle-content .rs-handle:hover,
+body.play-focus #middle-content .rs-handle:focus-visible,
+body.play-focus #middle-content .rs-dragging > .rs-handle { opacity: 1; }
+body.play-focus #middle-content .rs-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+body.play-focus #middle-content .devicemap-root,
+body.play-focus #middle-content .staff-panel,
+body.play-focus #middle-content .chord-strip,
+body.play-focus #middle-content .play-rhythm-wrap { position: relative; }
+body.play-focus #middle-content .rs-sized { width: var(--rs-w); max-width: 100%; flex: 0 0 auto; }
+/* centred with auto margins, not align-self, so it holds in the narrow layout's block flow too */
+body.play-focus #middle-content > .rs-sized { margin-inline: auto; }
+/* sized side by side, a short part would be stretched to a tall one's height, its grip
+   left far below its content: each keeps its own height */
+body.play-focus .play-views { align-items: flex-start; }
+body.play-focus #middle-content .rs-sized .staff-svg,
+body.play-focus #middle-content .rs-sized .circle-svg { max-height: none; }
+
 /* the bar: first in the column, right-aligned, and sticky so it stays in reach
    when the column scrolls. It takes its own room, so it never covers a part,
    and wraps on a narrow screen. Quiet until pointed at or tabbed into. */

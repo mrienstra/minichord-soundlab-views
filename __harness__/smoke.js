@@ -90,6 +90,23 @@ f.onload = () => setTimeout(() => {
       d.querySelector(".focus-btn").click();
       out.focusHistoryToggle = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).some(b => b.textContent === "History");
       out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".play-focus-bar") && shown(".dm-grid") && shown(".circle-panel");
+      // resizing, focus only: drag the circle's grip, then step it with a key
+      const cp = d.querySelector(".play-views > .circle-panel"), grip = cp && cp.querySelector(":scope > .rs-handle");
+      if (grip) {
+        // the face as drawn (the box can be wider than its height-capped drawing)
+        const face = () => { const r = cp.querySelector(".circle-svg").getBoundingClientRect(); return Math.min(r.width, r.height); };
+        const f0 = face(), gr = grip.getBoundingClientRect();
+        const pe = (type, x, y) => grip.dispatchEvent(new w.PointerEvent(type, { pointerId: 7, button: 0, clientX: x, clientY: y, bubbles: true }));
+        pe("pointerdown", gr.left, gr.top); pe("pointerup", gr.left + 1, gr.top + 1);   // a click: no resize
+        const clicked = w.Prefs.get("focusSizes").circle === undefined && !cp.classList.contains("rs-sized");
+        pe("pointerdown", gr.left, gr.top); pe("pointermove", gr.left + 70, gr.top + 70); pe("pointerup", gr.left + 70, gr.top + 70);
+        const f1 = face(), w1 = cp.getBoundingClientRect().width, saved = w.Prefs.get("focusSizes").circle;
+        grip.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        const w2 = cp.getBoundingClientRect().width;
+        out.focusResize = clicked && f1 > f0 && saved % 16 === 0 && Math.round(w1) === saved && Math.round(w2) === saved + 16
+          && grip.getAttribute("role") === "slider" && grip.getAttribute("aria-valuenow") === String(saved + 16)
+          ? true : JSON.stringify({ clicked, f0, f1, w1, saved, w2, now: grip.getAttribute("aria-valuenow") });
+      } else out.focusResize = "no grip on the circle";
       const padsBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Pads & harp");
       padsBtn.click();
       out.focusHidesPads = !shown(".dm-grid") && shown(".dm-ro-wrap") && padsBtn.getAttribute("aria-pressed") === "false";
@@ -102,6 +119,13 @@ f.onload = () => setTimeout(() => {
       } else out.focusKeptForGloss = "no glossary term in the Play column";
       d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       out.focusOut = shown(".topbar") && shown("#left") && !shown(".play-focus-bar") && shown(".dm-grid");
+      // out of focus, a focus size doesn't apply and the grips are gone; then put it back
+      if (grip) {
+        const cpw = cp.getBoundingClientRect().width;
+        out.focusSizeStaysInFocus = cpw < w.Prefs.get("focusSizes").circle && grip.getClientRects().length === 0;
+        grip.dispatchEvent(new w.MouseEvent("dblclick", { bubbles: true }));
+        out.focusSizeReset = w.Prefs.get("focusSizes").circle === undefined && !cp.classList.contains("rs-sized");
+      }
     } catch (e) { out.focusError = String(e); }
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
@@ -170,6 +194,9 @@ function serve() {
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
         ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
+        ["focus: a click doesn't resize; a drag grows the face in 16 px steps", r.focusResize === true, r.focusResize],
+        ["a focus size stays in the focus view", r.focusSizeStaysInFocus === true, r.focusSizeStaysInFocus],
+        ["double-clicking a grip resets the size", r.focusSizeReset === true, r.focusSizeReset],
         ["staff, circle and history hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
         ["graph canvases sized", r.canvases > 0, r.canvases],
         ["a graph painted pixels", r.painted === true, r.painted],
