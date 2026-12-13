@@ -208,7 +208,9 @@
    * chord history and the rhythm steps, each one shown or hidden from a small bar.
    * The staff, the circle and the history keep their own show prefs (one switch each,
    * wherever it is flipped); the other three are focus-only (focusHide). Being
-   * in focus is not saved: every visit starts in the full Play view. */
+   * in focus is not saved: a visit that lands on Play starts in it while START_IN_FOCUS
+   * is on (so a shared link opens on the views), and in the full Play view otherwise. */
+  const START_IN_FOCUS = true;
   let playFocus = false;
   let focusBarEl = null;   // the focus view's menu (a <details>), the bar inside it
   const MENU_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -482,7 +484,6 @@
       });
     });
   }
-  Prefs.subscribe("circleOrder", () => Object.values(resizers).forEach(r => r.sync()));   // single and pair sizes differ
   Prefs.subscribe("focusSizes", () => Object.values(resizers).forEach(r => r.sync()));
   Prefs.subscribe("staffShow", () => focusSyncs.forEach(f => f()));
   Prefs.subscribe("circleShow", () => focusSyncs.forEach(f => f()));
@@ -1023,7 +1024,8 @@
   });
   Prefs.subscribe("circleShow", syncCircleVisibility);
   Prefs.subscribe("stripShow", v => { if (stripView) stripView.el.hidden = v === "off"; });
-  Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(primaryOrder(v)); syncCircleVisibility(); });
+  // single and pair sizes differ: the grips re-read theirs once the pair is shown or hidden
+  Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(primaryOrder(v)); syncCircleVisibility(); Object.values(resizers).forEach(r => r.sync()); });
   Prefs.subscribe("circleTrail", v => eachPitchView(cv => cv.setTrail(v)));
   Prefs.subscribe("tonnetzPlace", v => { if (tonnetzView) tonnetzView.setPlace(v); });
   Prefs.subscribe("tonnetzShow", v => { if (tonnetzView) tonnetzView.el.hidden = v === "off"; focusSyncs.forEach(f => f()); });
@@ -5380,7 +5382,9 @@
       go.disabled = false;
     }
     const onKey = e => {
-      if (e.key === "Escape") { close(); return; }
+      // the card has Escape to itself: it must not also reach the app-wide handler, which would
+      // leave the focus view a visit can start in
+      if (e.key === "Escape") { e.stopPropagation(); close(); return; }
       // focus trap: Tab cycles within the card (skipping locked rows and the
       // disabled Get-started button), the page behind a modal is off-limits
       if (e.key === "Tab") {
@@ -7498,6 +7502,7 @@
   });
 
   render();
+  if (START_IN_FOCUS && activeViewId === "play") setPlayFocus(true, { refocus: false });
   applyBankAccent();   // restore the saved accent scope (and "all"-mode colors) on load
   if (Prefs.get("welcome")) openWelcome();   // first visit, or re-armed in preferences
   renderPresetsPanel();

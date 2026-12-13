@@ -47,10 +47,11 @@ window.Prefs = (function () {
     focusSizes: { def: {},       ok: v => !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(n => Number.isFinite(n) && n > 0) },
     // the order of the focus view's parts, each one once
     // (an order saved before a part existed lacks it: soundlab.js puts it in after the part it follows)
-    focusOrder: { def: ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"],
+    // (the chord name and pads come late by default, so the views lead)
+    focusOrder: { def: ["staff", "circle", "tonnetz", "strip", "mirror", "rhythm"],
       ok: v => Array.isArray(v) && new Set(v).size === v.length && v.every(k => ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"].includes(k)) },
-    // the pitch circle's order: a semitone per hour, or a fifth per hour
-    circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" || v === "both" },
+    // the pitch circle's order: a semitone per hour, a fifth per hour, or both side by side
+    circleOrder: { def: "both", ok: v => v === "chromatic" || v === "fifths" || v === "both" },
     // names the player has given their own banks. The device has no room for
     // these, so they live here: twelve slots, "" meaning unnamed.
     bankNames: { def: [],        ok: v => Array.isArray(v) && v.length <= 12 && v.every(x => typeof x === "string") },

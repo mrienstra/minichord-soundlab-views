@@ -75,6 +75,8 @@ f.onload = () => setTimeout(() => {
       && !!ctl0.querySelector("summary[title]") ? true : JSON.stringify({ pos: getComputedStyle(ctl0).position, w: ctlBox.width, h: ctlBox.height });
     const gNode = () => (d.querySelectorAll(".circle-node")[7] || { style: {} }).style.transform;   // G
     const gBefore = gNode();
+    // by default both orders show, side by side
+    out.circleDefaultBoth = w.Prefs.get("circleOrder") === "both" && (d.querySelector(".circle-panel.is-secondary") || { getClientRects: () => [] }).getClientRects().length > 0;
     (orderBtns.find(b => b.textContent === "Fifths") || { click() {} }).click();
     out.circleOrderMoves = !!gBefore && gNode() !== gBefore;
     // both orders: a second circle appears beside the first, in fifths order (G a step from C)
@@ -86,7 +88,7 @@ f.onload = () => setTimeout(() => {
     out.circleBoth = !!second && second.getClientRects().length > 0 && second.querySelectorAll(".circle-node").length === 12
       && gIn(firstFace) === gBefore && gIn(second) !== gBefore && caps === "chromatic/fifths";
     if (!out.circleBoth) out.circleBoth = "captions " + caps;
-    (orderBtns.find(b => b.textContent === "Chromatic") || { click() {} }).click();   // leave the saved pref as found
+    (orderBtns.find(b => b.textContent === "Chromatic") || { click() {} }).click();
     out.circleBothOff = !!second && second.getClientRects().length === 0;
     // focus view: in with the button, a part hidden from the bar, out with Escape
     const shown = sel => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0; };
@@ -151,17 +153,17 @@ f.onload = () => setTimeout(() => {
         histBtn.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
         const keyed = w.Prefs.get("focusOrder").join(" ");
         const barOrder = Array.from(d.querySelectorAll(".play-focus-bar .pfb-unit")).map(u => u.dataset.part).join(" ");
-        w.Prefs.set("focusOrder", ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"]);   // leave the saved pref as found
+        w.Prefs.set("focusOrder", ["staff", "circle", "tonnetz", "strip", "mirror", "rhythm"]);   // leave the saved pref as found
         // a press that wanders a few px but moves nothing is still a click: it toggles
         const nb = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Notation"), nr = nb.getBoundingClientRect();
         const staffBefore = w.Prefs.get("staffShow");
         const pn = (type, x) => nb.dispatchEvent(new w.PointerEvent(type, { pointerId: 10, button: 0, clientX: x, clientY: nr.top + 5, bubbles: true }));
         pn("pointerdown", nr.left + 5); pn("pointermove", nr.left + 11); pn("pointerup", nr.left + 11);
         nb.click();
-        const wanderToggles = w.Prefs.get("staffShow") !== staffBefore && w.Prefs.get("focusOrder").join(" ") === "mirror staff circle tonnetz strip rhythm";
+        const wanderToggles = w.Prefs.get("staffShow") !== staffBefore && w.Prefs.get("focusOrder").join(" ") === "staff circle tonnetz strip mirror rhythm";
         if (w.Prefs.get("staffShow") !== staffBefore) nb.click();   // put it back
-        out.focusReorder = dragged === "strip mirror staff circle tonnetz rhythm" && !toggled && above
-          && keyed === "mirror strip staff circle tonnetz rhythm" && barOrder === keyed && wanderToggles
+        out.focusReorder = dragged === "strip staff circle tonnetz mirror rhythm" && !toggled && above
+          && keyed === "staff strip circle tonnetz mirror rhythm" && barOrder === keyed && wanderToggles
           ? true : JSON.stringify({ dragged, toggled, above, keyed, barOrder, wanderToggles });
       } catch (err) { out.focusReorder = "threw: " + err.message; }
       // with the menu open, Escape closes it and stays in focus
@@ -184,6 +186,7 @@ f.onload = () => setTimeout(() => {
         out.focusSizeReset = w.Prefs.get("focusSizes").circle === undefined && !cp.classList.contains("rs-sized");
       }
     } catch (e) { out.focusError = String(e); }
+    (orderBtns.find(b => b.textContent === "Both") || { click() {} }).click();   // leave the circle's order as found
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
     out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0   // staff, circle, history: Play-only
@@ -296,6 +299,7 @@ function serve() {
         ["the focus bar has History and Tonnetz toggles", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 3, r.circleOrderBtns],
+        ["the pitch circle shows both orders by default", r.circleDefaultBoth === true, r.circleDefaultBoth],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
         ["Both shows a fifths circle beside the chromatic one", r.circleBoth === true, r.circleBoth],
         ["Chromatic hides the second circle again", r.circleBothOff === true, r.circleBothOff],
