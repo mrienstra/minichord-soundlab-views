@@ -30,6 +30,8 @@ window.Prefs = (function () {
     stripShow: { def: "on",      ok: v => v === "on" || v === "off" },
     // whether the pitch-class circle is shown beside the staff
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
+    // whether the Tonnetz is shown in the Play view's row
+    tonnetzShow: { def: "on",    ok: v => v === "on" || v === "off" },
     // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)
     focusHide: { def: [],        ok: v => Array.isArray(v) && v.every(x => ["readout", "pads", "rhythm"].includes(x)) },
     // the pitch circle labels its dots by degree from the chord's root, and/or turns to put the root at the top
@@ -39,11 +41,12 @@ window.Prefs = (function () {
     circleOctaves: { def: false, ok: v => typeof v === "boolean" },
     // the pitch circle leaves a fading outline of the last held chord
     circleTrail: { def: true,    ok: v => typeof v === "boolean" },
-    // widths the player has given the focus view's parts, by part (mirror, staff, circle, strip, rhythm)
+    // widths the player has given the focus view's parts, by part (mirror, staff, circle or circlePair, tonnetz, strip, rhythm)
     focusSizes: { def: {},       ok: v => !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(n => Number.isFinite(n) && n > 0) },
     // the order of the focus view's parts, each one once
-    focusOrder: { def: ["mirror", "staff", "circle", "strip", "rhythm"],
-      ok: v => Array.isArray(v) && v.length === 5 && ["mirror", "staff", "circle", "strip", "rhythm"].every(k => v.includes(k)) },
+    // (an order saved before a part existed lacks it: soundlab.js puts it in after the part it follows)
+    focusOrder: { def: ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"],
+      ok: v => Array.isArray(v) && new Set(v).size === v.length && v.every(k => ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"].includes(k)) },
     // the pitch circle's order: a semitone per hour, or a fifth per hour
     circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" || v === "both" },
     // names the player has given their own banks. The device has no room for

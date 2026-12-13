@@ -2158,6 +2158,8 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
 /* both orders: the second circle sits inside the first's panel, beside its circle,
    sharing the controls above and the legend below; the panel widens to hold two */
 .play-views > .circle-panel.has-pair { flex: 2 1 18rem; max-width: 36rem; }
+/* (a wider basis than the staff's: its labels get small fast, so it takes a row of its own sooner) */
+.play-views > .tonnetz-panel { flex: 2 1 24rem; min-width: 0; max-width: 32rem; }
 .circle-panel.has-pair { display: flex; flex-wrap: wrap; align-items: center; }
 .circle-panel.has-pair > .circle-legend,
 .circle-panel.has-pair > .circle-approx { flex: 0 0 100%; }
@@ -2212,11 +2214,13 @@ body.play-focus.focus-no-pads #middle-content .dm-harp,
 body.play-focus.focus-no-rhythm #middle-content > .play-rhythm-wrap,
 body.play-focus.focus-no-readout.focus-no-pads #middle-content > .devicemap-root { display: none; }
 /* with the width, the staff and circle would scale past the screen's height:
-   cap them by height so the default set (all five parts) fits one screen */
+   cap them by height so the default set of parts fits one screen or near it */
 body.play-focus .play-views > .circle-panel { max-width: 28rem; }
 body.play-focus .play-views > .circle-panel.has-pair { max-width: 56rem; }
+body.play-focus .play-views > .tonnetz-panel { max-width: 48rem; }
 body.play-focus .staff-svg { max-height: 26vh; }
 body.play-focus .circle-svg { max-height: 30vh; }
+body.play-focus .tonnetz-svg { max-height: 30vh; }
 
 /* resizing (resize.js), in the focus view only: a grip in each part's corner, and the
    width it sets (--rs-w on .rs-sized). The rules are anchored on #middle-content to
@@ -2236,12 +2240,14 @@ body.play-focus #middle-content .rs-handle:focus-visible { outline: 2px solid va
 body.play-focus #middle-content .devicemap-root,
 body.play-focus #middle-content .staff-panel,
 body.play-focus #middle-content .chord-strip,
+body.play-focus #middle-content .tonnetz-panel,
 body.play-focus #middle-content .play-rhythm-wrap { position: relative; }
 /* (.layout.devicemap and the parent in the selectors to out-rank the row's own rules above) */
 body.play-focus .layout.devicemap #middle-content > .rs-sized,
 body.play-focus .layout.devicemap #middle-content .play-views > .rs-sized { width: var(--rs-w); max-width: 100%; flex: 0 0 auto; }
 body.play-focus #middle-content .rs-sized .staff-svg,
-body.play-focus #middle-content .rs-sized .circle-svg { max-height: none; }
+body.play-focus #middle-content .rs-sized .circle-svg,
+body.play-focus #middle-content .rs-sized .tonnetz-svg { max-height: none; }
 
 /* the menu: a small button floating in the top-left corner (the pitch circle's own
    settings are in its top-right), quiet until pointed at or tabbed to; the bar drops
@@ -2410,6 +2416,44 @@ body.play-focus #middle > .play-focus-menu {
 .circle-legend .k-rhythm { color: var(--rhythm-note, #c08a52); opacity: 0.8; }
 .circle-legend .k-root { color: var(--text); }
 .circle-approx { margin-top: 2px; font-size: 0.64rem; line-height: 1.4; color: var(--text-dim); text-align: center; }
+
+/* ---- Tonnetz (tonnetz.js) -------------------------------------------------
+   Fifths across, thirds on the slant: every triangle a triad. The chord's copy
+   lights in the pitch circle's colours, its triangles filled; the chord's other
+   copies are tinted, harp notes ringed at every copy, the last chord a fading
+   dashed outline. Play-only, as the row it sits in. */
+.tonnetz-panel {
+  position: relative;
+  background: var(--panel); border: 0.5px solid var(--line); border-radius: var(--radius-sm);
+  padding: 6px 8px 4px; box-shadow: var(--shadow-sm);
+}
+.tonnetz-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
+.tz-edge { stroke: var(--line); stroke-width: 1; }
+.tz-tri { fill: none; stroke: none; }
+.tz-tri.is-on { fill: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.tz-tri.is-rhythm { fill: color-mix(in srgb, var(--rhythm-note, #c08a52) 16%, var(--panel)); }
+.tz-lit-edge { stroke: none; }
+.tz-lit-edge.is-on { stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; }
+.tz-trail-shape { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 4 3; stroke-linejoin: round; opacity: 0.6; }
+.tz-dot { fill: var(--panel); stroke: var(--line); stroke-width: 1; transition: fill 0.12s, stroke 0.12s; }
+.tz-ring { fill: none; stroke: none; stroke-width: 1.5; }
+.tz-label { fill: var(--text-faint); font-family: var(--font); font-size: 12px; font-weight: 600; }
+.tz-node.is-chord .tz-dot { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2; }
+.tz-node.is-chord .tz-label { fill: var(--accent); font-weight: 700; }
+.tz-node.is-rhythm .tz-dot { fill: var(--panel-2); stroke: var(--rhythm-note, #c08a52); stroke-width: 2; }
+.tz-node.is-rhythm .tz-label { fill: var(--rhythm-note, #c08a52); }
+/* the chord's notes elsewhere on the grid: there, but not where the chord is drawn */
+.tz-node.is-tint .tz-dot { stroke: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.tz-node.is-tint .tz-label { fill: color-mix(in srgb, var(--accent) 55%, var(--text-faint)); }
+.tz-node.is-harp .tz-dot { stroke: var(--harp-note); stroke-width: 2.2; stroke-dasharray: 3.5 2.2; }
+.tz-node.is-harp:not(.is-chord, .is-rhythm) .tz-label { fill: var(--harp-note); font-weight: 700; }
+.tz-node.is-root .tz-ring { stroke: var(--text); }
+/* two lines kept for it, so a move named on a narrow panel doesn't push what's below */
+.tonnetz-move { min-height: 2.7em; font-size: 0.7rem; line-height: 1.35; color: var(--text-dim); text-align: center; }
+/* the rhythm engine's chord: its colour throughout, not the accent */
+.tonnetz-panel.is-rhythm .tz-lit-edge.is-on { stroke: var(--rhythm-note, #c08a52); }
+.tonnetz-panel.is-rhythm .tz-node.is-tint .tz-dot { stroke: color-mix(in srgb, var(--rhythm-note, #c08a52) 45%, var(--line)); }
+.tonnetz-panel.is-rhythm .tz-node.is-tint .tz-label { fill: color-mix(in srgb, var(--rhythm-note, #c08a52) 55%, var(--text-faint)); }
 
 /* the cached banks no longer match the device */
 .bank-sheet-stale {

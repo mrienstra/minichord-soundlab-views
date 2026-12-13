@@ -92,7 +92,7 @@ f.onload = () => setTimeout(() => {
     const shown = sel => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0; };
     try {
       d.querySelector(".focus-btn").click();
-      out.focusHistoryToggle = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).some(b => b.textContent === "History");
+      out.focusHistoryToggle = ["History", "Tonnetz"].every(t => Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).some(b => b.textContent === t));
       out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".pfm-btn") && shown(".dm-grid") && shown(".circle-panel");
       // the bar is a dropdown from a menu button, closed on entry
       const fmenu = d.querySelector(".play-focus-menu");
@@ -151,17 +151,17 @@ f.onload = () => setTimeout(() => {
         histBtn.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
         const keyed = w.Prefs.get("focusOrder").join(" ");
         const barOrder = Array.from(d.querySelectorAll(".play-focus-bar .pfb-unit")).map(u => u.dataset.part).join(" ");
-        w.Prefs.set("focusOrder", ["mirror", "staff", "circle", "strip", "rhythm"]);   // leave the saved pref as found
+        w.Prefs.set("focusOrder", ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"]);   // leave the saved pref as found
         // a press that wanders a few px but moves nothing is still a click: it toggles
         const nb = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Notation"), nr = nb.getBoundingClientRect();
         const staffBefore = w.Prefs.get("staffShow");
         const pn = (type, x) => nb.dispatchEvent(new w.PointerEvent(type, { pointerId: 10, button: 0, clientX: x, clientY: nr.top + 5, bubbles: true }));
         pn("pointerdown", nr.left + 5); pn("pointermove", nr.left + 11); pn("pointerup", nr.left + 11);
         nb.click();
-        const wanderToggles = w.Prefs.get("staffShow") !== staffBefore && w.Prefs.get("focusOrder").join(" ") === "mirror staff circle strip rhythm";
+        const wanderToggles = w.Prefs.get("staffShow") !== staffBefore && w.Prefs.get("focusOrder").join(" ") === "mirror staff circle tonnetz strip rhythm";
         if (w.Prefs.get("staffShow") !== staffBefore) nb.click();   // put it back
-        out.focusReorder = dragged === "strip mirror staff circle rhythm" && !toggled && above
-          && keyed === "mirror strip staff circle rhythm" && barOrder === keyed && wanderToggles
+        out.focusReorder = dragged === "strip mirror staff circle tonnetz rhythm" && !toggled && above
+          && keyed === "mirror strip staff circle tonnetz rhythm" && barOrder === keyed && wanderToggles
           ? true : JSON.stringify({ dragged, toggled, above, keyed, barOrder, wanderToggles });
       } catch (err) { out.focusReorder = "threw: " + err.message; }
       // with the menu open, Escape closes it and stays in focus
@@ -196,6 +196,8 @@ f.onload = () => setTimeout(() => {
     setTimeout(() => {
       out.staffRoman = (d.querySelector(".staff-analysis") || {}).textContent || "";
       out.stripChips = d.querySelectorAll(".chord-strip .cs-chip").length;
+      out.tonnetz = d.querySelectorAll(".play-views > .tonnetz-panel .tz-node").length + " nodes, "
+        + d.querySelectorAll(".tonnetz-panel .tz-node.is-chord").length + " lit, " + d.querySelectorAll(".tonnetz-panel .tz-tri.is-on").length + " triangle";
       d7.forEach(n => ctl.onNoteEvent("chord", "off", n, 0, 1));
       // back on Play, the history sizes its chips to its width once it's laid out
       d.querySelector('#view-switch .view-btn[data-view="play"]').click();
@@ -266,8 +268,9 @@ function serve() {
         ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
         ["the staff shows the chord's roman numeral", r.staffRoman !== "", JSON.stringify(r.staffRoman)],
         ["the chord history gets the chord", r.stripChips === 1, r.stripChips],
+        ["the Tonnetz lights the D#7: four notes, one triangle", r.tonnetz === "47 nodes, 4 lit, 1 triangle", r.tonnetz],
         ["the chord history shows the newest chords that fit, unscrolled, more when wider", r.stripFits === true, r.stripFits],
-        ["the focus bar has a History toggle", r.focusHistoryToggle === true, r.focusHistoryToggle],
+        ["the focus bar has History and Tonnetz toggles", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 3, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],

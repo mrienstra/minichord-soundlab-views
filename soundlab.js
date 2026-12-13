@@ -171,8 +171,11 @@
   let staffView = null;        // live notation under the mirror (staff.js)
   let circleView = null;       // live pitch-class circle beside the staff (circle.js)
   let circleView2 = null;      // a second one, in fifths order, beside it when the order is "both"
+  let tonnetzView = null;       // live Tonnetz (tonnetz.js), in the same row
   // what one circle hears, both hear: notes, chord, key, rhythm, options
   const eachCircle = fn => { if (circleView) fn(circleView); if (circleView2) fn(circleView2); };
+  // ...and the Tonnetz hears the same notes, chord, key, rhythm and trail setting
+  const eachPitchView = fn => { eachCircle(fn); if (tonnetzView) fn(tonnetzView); };
   // the second circle shows only with the first, and only when both orders are asked for
   function syncCircleVisibility() {
     const show = Prefs.get("circleShow") !== "off";
@@ -193,7 +196,7 @@
   // The pitch circle labels its resting dots by the same key, so it rides along.
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
-    eachCircle(cv => cv.setKey(patch[35] || 0));
+    eachPitchView(cv => cv.setKey(patch[35] || 0));
     if (stripView) stripView.setKey(patch[35] || 0);
     syncReadoutViews();   // the staff's roman numeral is read in the key
     updateEdoNotice();
@@ -275,6 +278,7 @@
       mirror: [{ label: "Chord name", part: hidePart("readout") }, { label: "Pads & harp", part: hidePart("pads") }],
       staff: [{ label: "Notation", part: showPref("staffShow") }],
       circle: [{ label: "Pitch circle", part: showPref("circleShow") }],
+      tonnetz: [{ label: "Tonnetz", part: showPref("tonnetzShow") }],
       strip: [{ label: "History", part: showPref("stripShow") }],
       rhythm: [{ label: "Rhythm", part: hidePart("rhythm") }],
     };
@@ -303,7 +307,7 @@
           const by = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : 0;
           if (!by) return;
           e.preventDefault();
-          const order = Prefs.get("focusOrder").slice(), i = order.indexOf(key), j = i + by;
+          const order = focusOrder().slice(), i = order.indexOf(key), j = i + by;
           if (j < 0 || j >= order.length) return;
           order.splice(i, 1);
           order.splice(j, 0, key);
@@ -327,7 +331,7 @@
     };
     const domOrder = () => Array.from(partsEl.children).map(u => u.dataset.part);
     syncBarOrder = () => {
-      const order = Prefs.get("focusOrder");
+      const order = focusOrder();
       if (domOrder().join() === order.join()) return;   // re-appending would drop a press's click
       keepingFocus(() => order.forEach(k => partsEl.appendChild(unitEls[k])));
     };
@@ -347,7 +351,7 @@
       unit.classList.remove("pfb-dragging");
       if (!moving) return;
       const order = domOrder();
-      if (order.join() === Prefs.get("focusOrder").join()) return;
+      if (order.join() === focusOrder().join()) return;
       barDrag.justMoved = true;
       setTimeout(() => { barDrag.justMoved = false; }, 0);   // past the click this press makes, if it makes none
       if (keep && focusBarEl.open) {   // (the menu closed mid-drag, by Escape say: dropped)
@@ -415,14 +419,23 @@
   }
   Prefs.subscribe("focusHide", applyFocusHide);
 
+  // the parts in the player's order; a part the saved order doesn't know yet (one added since
+  // it was saved) goes in after the part it follows by default
+  const FOCUS_KEYS = ["mirror", "staff", "circle", "tonnetz", "strip", "rhythm"];
+  function focusOrder() {
+    const out = Prefs.get("focusOrder").filter(k => FOCUS_KEYS.includes(k));
+    FOCUS_KEYS.forEach((k, i) => { if (!out.includes(k)) out.splice(i ? out.indexOf(FOCUS_KEYS[i - 1]) + 1 : 0, 0, k); });
+    return out;
+  }
   /* The parts' order, the player's (focusOrder, set from the bar). The focus view lays the
    * parts out in one wrapping row (the staff and the circle lifted out of their own row),
    * so a part sits beside the one before it when both fit; each one's place in that row is
    * the --focus-order its element carries, read only by the focus view's CSS. */
   function applyFocusOrder() {
     const els = { mirror: deviceMap && deviceMap.el, staff: staffView && staffView.el, circle: circleView && circleView.el,
+      tonnetz: tonnetzView && tonnetzView.el,
       strip: stripView && stripView.el, rhythm: playRhythmWrap };
-    Prefs.get("focusOrder").forEach((k, i) => { if (els[k]) els[k].style.setProperty("--focus-order", String(i + 1)); });
+    focusOrder().forEach((k, i) => { if (els[k]) els[k].style.setProperty("--focus-order", String(i + 1)); });
     syncBarOrder();
   }
   Prefs.subscribe("focusOrder", applyFocusOrder);
@@ -444,6 +457,7 @@
       // one size for a single circle and another for the pair (Both), which is twice as wide
       { key: () => (circleView && circleView.el.classList.contains("has-pair") ? "circlePair" : "circle"),
         label: "the pitch circle", el: circleView && circleView.el, min: 160 },
+      { key: "tonnetz", label: "the Tonnetz", el: tonnetzView && tonnetzView.el, min: 240 },
       { key: "strip", label: "the chord history", el: stripView && stripView.el, min: 240 },
       { key: "rhythm", label: "the rhythm steps", el: playRhythmWrap, min: 352 },
     ];
@@ -480,7 +494,7 @@
     if (!deviceMap || !deviceMap.readoutChord) return;
     const c = deviceMap.readoutChord();
     const named = c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null;
-    eachCircle(cv => cv.setChord(named));
+    eachPitchView(cv => cv.setChord(named));
     // the numeral is read against the key as it sounds: take the transpose off the sounding
     // pitch classes and read them in the key as fingered (the strip does the same itself)
     const unshift = pc => (pc == null ? null : (((pc - (c.keyShift || 0)) % 12) + 12) % 12);
@@ -526,6 +540,7 @@
     const divided = patch[237] === 10 || patch[237] === 11;
     // the circle has twelve places whatever MPE says, so it notes any divided octave
     if (circleView) circleView.setApprox(divided);
+    if (tonnetzView) tonnetzView.setApprox(divided);
     if (!edoNoticeEl) return;
     edoNoticeEl.classList.toggle("on", divided && patch[110] !== 1);
   }
@@ -716,6 +731,15 @@
           cv.setOctaves(Prefs.get("circleOctaves"));
         });
         circleView.setOrder(primaryOrder(Prefs.get("circleOrder")), true);
+        syncReadoutViews();
+      }
+      // the Tonnetz, in the same row
+      if (!tonnetzView && window.Tonnetz) tonnetzView = window.Tonnetz.create();
+      if (tonnetzView) {
+        playViews.appendChild(tonnetzView.el);
+        tonnetzView.setSpeller(speller);
+        tonnetzView.setTrail(Prefs.get("circleTrail"));
+        tonnetzView.el.hidden = Prefs.get("tonnetzShow") === "off";
         syncReadoutViews();
       }
       // the chord history, under the staff and the circle
@@ -995,7 +1019,7 @@
   Prefs.subscribe("spelling", v => {
     if (deviceMap && deviceMap.setSpelling) deviceMap.setSpelling(v);
     if (staffView && staffView.reflow) staffView.reflow();
-    eachCircle(cv => cv.reflow());
+    eachPitchView(cv => cv.reflow());
   });
   Prefs.subscribe("staffShow", v => {
     if (!staffView) return;
@@ -1005,7 +1029,8 @@
   Prefs.subscribe("circleShow", syncCircleVisibility);
   Prefs.subscribe("stripShow", v => { if (stripView) stripView.el.hidden = v === "off"; });
   Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(primaryOrder(v)); syncCircleVisibility(); });
-  Prefs.subscribe("circleTrail", v => eachCircle(cv => cv.setTrail(v)));
+  Prefs.subscribe("circleTrail", v => eachPitchView(cv => cv.setTrail(v)));
+  Prefs.subscribe("tonnetzShow", v => { if (tonnetzView) tonnetzView.el.hidden = v === "off"; focusSyncs.forEach(f => f()); });
   Prefs.subscribe("circleDegrees", v => eachCircle(cv => cv.setDegrees(v)));
   Prefs.subscribe("circleRootUp", v => eachCircle(cv => cv.setRootUp(v)));
   Prefs.subscribe("circleOctaves", v => eachCircle(cv => cv.setOctaves(v)));
@@ -1296,6 +1321,7 @@
       if (staffView && staffView.setRhythm) staffView.setRhythm(locked && connected());
       if (circleView) circleView.setRhythm(locked && connected());
       if (circleView2) circleView2.setRhythm(locked && connected());
+      if (tonnetzView) tonnetzView.setRhythm(locked && connected());
       if (paused) { setHead(-1); tickT = setTimeout(tick, 30); return; }   // playhead off in both modes
       if (connected()) {
         if (locked) {
@@ -3575,6 +3601,9 @@
     pop.appendChild(prefRow("Pitch circle", "Show a circle beside the staff with the twelve notes round it: the chord's notes join into a shape, the harp's ripple, and the chord's root is ringed.", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "circleShow"));
+    pop.appendChild(prefRow("Tonnetz", "Show the notes on a grid of fifths across and thirds on the slant, where every triangle is a major or minor triad: the chord lights its triangles, and a move to a neighbouring triangle (two notes kept, one moved by a step) is named under it.", [
+      { label: "Show", value: "on" }, { label: "Hide", value: "off" },
+    ], "tonnetzShow"));
     pop.appendChild(prefRow("Chord history", "Show the last chords played under the staff, each with its roman numeral in the key and whether it is home, motion or tension.", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "stripShow"));
@@ -7335,7 +7364,7 @@
     controller.onConnectionChange = (connected, msg) => {
       if (!connected) updateConnectionUI(false, autoConnecting ? "" : msg);
       if (deviceMap) deviceMap.setConnected(connected);
-      if (!connected) eachCircle(cv => cv.clear());   // nothing sounds once the device is gone
+      if (!connected) eachPitchView(cv => cv.clear());   // nothing sounds once the device is gone
       midiRec.connection(connected);
     };
     controller.onDataReceived = data => loadFromDevice(data);
@@ -7348,7 +7377,7 @@
       if (staffView) {
         if (type === "on") staffView.noteOn(role, note); else staffView.noteOff(role, note);
       }
-      eachCircle(cv => { if (type === "on") cv.noteOn(role, note); else cv.noteOff(role, note); });
+      eachPitchView(cv => { if (type === "on") cv.noteOn(role, note); else cv.noteOff(role, note); });
       if (role === "chord") rhythmSync.onChordNote(type, note);
     };
     controller.onBendEvent = (role, channel, value) => {

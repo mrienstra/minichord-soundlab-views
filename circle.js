@@ -444,5 +444,5 @@
     };
   }
 
-  window.PitchCircle = { create, plainChordName, _internals: { pcOf, label, shapePoints, xyOf, slotOf, degree } };
+  window.PitchCircle = { create, plainChordName, label, _internals: { pcOf, label, shapePoints, xyOf, slotOf, degree } };
 })(window);
