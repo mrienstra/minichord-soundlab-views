@@ -58,8 +58,8 @@ f.onload = () => setTimeout(() => {
     out.harpStrings = d.querySelectorAll(".dm-string").length;        // 12 strings
     out.circleDots = d.querySelectorAll(".play-views > .circle-panel > .circle-facebox .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
-    const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
-    const toggles = Array.from(d.querySelectorAll(".circle-controls .circle-opt-list > .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
+    const orderBtns = Array.from(d.querySelectorAll(".circle-panel .circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
+    const toggles = Array.from(d.querySelectorAll(".circle-panel .circle-controls .circle-opt-list > .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
     out.circleToggles = toggles;   // Trail on; Degrees and Root up off, by default
     // the options open as a dropdown over the circle (no room taken from it) and Escape closes them
     const opts = d.querySelector(".circle-opts"), csvg = d.querySelector(".circle-svg");
@@ -196,6 +196,27 @@ f.onload = () => setTimeout(() => {
     setTimeout(() => {
       out.staffRoman = (d.querySelector(".staff-analysis") || {}).textContent || "";
       out.stripChips = d.querySelectorAll(".chord-strip .cs-chip").length;
+      // the Tonnetz's own gear: placing by key (pressed) or following, and the shared Trail; Follow sets
+      // the pref, Escape closes it; the key's six chords shaded
+      {
+        const tzOpts = d.querySelector(".tonnetz-panel > .tonnetz-controls > .circle-opts");
+        const tzBtns = tzOpts ? Array.from(tzOpts.querySelectorAll(".seg-btn:not(summary)")).map(b => b.textContent + "=" + (b.getAttribute("aria-pressed") || b.classList.contains("on"))).join(" ") : "none";
+        let followed = false, closed = false, opened = false;
+        if (tzOpts) {
+          tzOpts.querySelector("summary").click();
+          opened = tzOpts.open;
+          const follow = Array.from(tzOpts.querySelectorAll(".seg .seg-btn")).find(b => b.textContent === "Follow");
+          if (follow) {
+            follow.click();
+            // the pref, and the button showing it
+            followed = w.Prefs.get("tonnetzPlace") === "follow" && (follow.getAttribute("aria-pressed") === "true" || follow.classList.contains("on"));
+            w.Prefs.set("tonnetzPlace", "key");
+          }
+          d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          closed = opened && !tzOpts.open;
+        }
+        out.tonnetzGear = { btns: tzBtns, followed, closed, home: d.querySelectorAll(".tonnetz-panel .tz-tri.is-home").length };
+      }
       out.tonnetz = d.querySelectorAll(".play-views > .tonnetz-panel .tz-node").length + " nodes, "
         + d.querySelectorAll(".tonnetz-panel .tz-node.is-chord").length + " lit, " + d.querySelectorAll(".tonnetz-panel .tz-tri.is-on").length + " triangle";
       d7.forEach(n => ctl.onNoteEvent("chord", "off", n, 0, 1));
@@ -269,6 +290,8 @@ function serve() {
         ["the staff shows the chord's roman numeral", r.staffRoman !== "", JSON.stringify(r.staffRoman)],
         ["the chord history gets the chord", r.stripChips === 1, r.stripChips],
         ["the Tonnetz lights the D#7: four notes, one triangle", r.tonnetz === "47 nodes, 4 lit, 1 triangle", r.tonnetz],
+        ["the Tonnetz gear: by key (the default) or follow, and Trail; Follow sets it, Escape closes it once open; six chords shaded",
+          !!r.tonnetzGear && r.tonnetzGear.btns === "By key=true Follow=false Trail=true" && r.tonnetzGear.followed && r.tonnetzGear.closed && r.tonnetzGear.home === 6, JSON.stringify(r.tonnetzGear)],
         ["the chord history shows the newest chords that fit, unscrolled, more when wider", r.stripFits === true, r.stripFits],
         ["the focus bar has History and Tonnetz toggles", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],

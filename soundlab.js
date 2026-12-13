@@ -197,6 +197,7 @@
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
     eachPitchView(cv => cv.setKey(patch[35] || 0));
+    if (tonnetzView) tonnetzView.setTranspose(patch[30] || 0);   // where the key sounds, before a chord says
     if (stripView) stripView.setKey(patch[35] || 0);
     syncReadoutViews();   // the staff's roman numeral is read in the key
     updateEdoNotice();
@@ -493,7 +494,7 @@
   function syncReadoutViews() {
     if (!deviceMap || !deviceMap.readoutChord) return;
     const c = deviceMap.readoutChord();
-    const named = c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null;
+    const named = c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc, keyShift: c.keyShift } : null;
     eachPitchView(cv => cv.setChord(named));
     // the numeral is read against the key as it sounds: take the transpose off the sounding
     // pitch classes and read them in the key as fingered (the strip does the same itself)
@@ -698,31 +699,11 @@
           Prefs.subscribe("circleOrder", v => orderSeg.set(v));
           // all of it behind one small button in the panel's corner, which the round face leaves
           // empty, opening as a dropdown: the circle keeps the room
-          const opts = document.createElement("details");
-          opts.className = "circle-opts";
-          const optsSum = document.createElement("summary");
-          optsSum.className = "seg-btn circle-opts-btn";
-          optsSum.title = "Pitch circle settings";   // its name too: the summary has no text
-          optsSum.innerHTML = GEAR_ICON;
-          const optList = document.createElement("div");
-          optList.className = "circle-opt-list";
-          optList.append(orderSeg.el,
+          circleView.controls.append(gearMenu("Pitch circle settings", [orderSeg.el,
             prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"),
             prefToggle("Degrees", "Name the notes by their degree from the chord's root (R, 3, 5, \u266d7) instead of by letter", "circleDegrees"),
             prefToggle("Root up", "Turn the circle so the chord's root is at the top: every chord of one kind then points the same way", "circleRootUp"),
-            prefToggle("Octaves", "Show the octaves each note is sounding in, outside the circle beside its dot (middle C is C4)", "circleOctaves"));
-          opts.append(optsSum, optList);
-          // a dropdown closes on a click anywhere else (Escape: the app-wide handler)
-          document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
-          // the dropdown hangs left from the gear; a small circle at the left of the focus
-          // view's row has no room for that, so there it hangs right
-          opts.addEventListener("toggle", () => {
-            optList.classList.remove("hang-right");
-            if (!opts.open) return;
-            const clip = middleRoot.getBoundingClientRect().left;
-            if (optList.getBoundingClientRect().left < Math.max(0, clip) + 4) optList.classList.add("hang-right");
-          });
-          circleView.controls.append(opts);
+            prefToggle("Octaves", "Show the octaves each note is sounding in, outside the circle beside its dot (middle C is C4)", "circleOctaves")]));
         }
         eachCircle(cv => {
           cv.setTrail(Prefs.get("circleTrail"));
@@ -739,7 +720,21 @@
         playViews.appendChild(tonnetzView.el);
         tonnetzView.setSpeller(speller);
         tonnetzView.setTrail(Prefs.get("circleTrail"));
+        tonnetzView.setPlace(Prefs.get("tonnetzPlace"));
         tonnetzView.el.hidden = Prefs.get("tonnetzShow") === "off";
+        if (!tonnetzView.controls.firstChild) {
+          const placeSeg = segButtons([
+            { label: "By key", value: "key", title: "Every chord in the same place in its key: each chord column has a seat, and a chord is drawn from its root's" },
+            { label: "Follow", value: "follow", title: "Chords in the key in their seats, and a chord outside it drawn as near the last chord as it can be, so a run of them walks across the grid" },
+          ], v => Prefs.set("tonnetzPlace", v));
+          placeSeg.el.setAttribute("role", "group");
+          placeSeg.el.setAttribute("aria-label", "Where the Tonnetz draws a chord");
+          placeSeg.set(Prefs.get("tonnetzPlace"));
+          Prefs.subscribe("tonnetzPlace", v => placeSeg.set(v));
+          // the Trail switch is the pitch circle's too: one setting for both views
+          tonnetzView.controls.append(gearMenu("Tonnetz settings", [placeSeg.el,
+            prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played, and an arc between the two places of a note that stayed but is drawn somewhere else (here and on the pitch circle)", "circleTrail")]));
+        }
         syncReadoutViews();
       }
       // the chord history, under the staff and the circle
@@ -1030,6 +1025,7 @@
   Prefs.subscribe("stripShow", v => { if (stripView) stripView.el.hidden = v === "off"; });
   Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(primaryOrder(v)); syncCircleVisibility(); });
   Prefs.subscribe("circleTrail", v => eachPitchView(cv => cv.setTrail(v)));
+  Prefs.subscribe("tonnetzPlace", v => { if (tonnetzView) tonnetzView.setPlace(v); });
   Prefs.subscribe("tonnetzShow", v => { if (tonnetzView) tonnetzView.el.hidden = v === "off"; focusSyncs.forEach(f => f()); });
   Prefs.subscribe("circleDegrees", v => eachCircle(cv => cv.setDegrees(v)));
   Prefs.subscribe("circleRootUp", v => eachCircle(cv => cv.setRootUp(v)));
@@ -3125,7 +3121,7 @@
     // a new target has to redraw them
     if (p && (p.addr === 200 || p.addr === 209 || p.addr === 211)) render();
     updatePairWarnings();          // any setting can make a pair do nothing, or something again
-    if (p && p.addr === 35) syncStaffKey();
+    if (p && (p.addr === 35 || p.addr === 30)) syncStaffKey();   // the key, or the transpose (the Tonnetz centres on where it sounds)
     if (p && (p.addr === 108 || p.addr === 110)) updatePortNotice();   // MPE makes single-port mode readable
     if (p && (p.addr === 237 || p.addr === 110)) updateEdoNotice();    // 19, 24 and 31 need MPE for exact pitches
     // re-fingerprint after the edit settles (undo/redo identifies itself at
@@ -3463,6 +3459,31 @@
     };
   }
 
+  // a gear in a panel's corner opening a small dropdown of settings (the pitch circle's, the
+  // Tonnetz's). It closes on a click anywhere else (Escape: the app-wide handler). It hangs
+  // left from the gear; a small panel at the left of the focus view's row has no room for
+  // that, so there it hangs right.
+  function gearMenu(title, items) {
+    const opts = document.createElement("details");
+    opts.className = "circle-opts";
+    const sum = document.createElement("summary");
+    sum.className = "seg-btn circle-opts-btn";
+    sum.title = title;   // its name too: the summary has no text
+    sum.innerHTML = GEAR_ICON;
+    const list = document.createElement("div");
+    list.className = "circle-opt-list";
+    list.append(...items);
+    opts.append(sum, list);
+    document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
+    opts.addEventListener("toggle", () => {
+      list.classList.remove("hang-right");
+      if (!opts.open) return;
+      const clip = middleRoot.getBoundingClientRect().left;
+      if (list.getBoundingClientRect().left < Math.max(0, clip) + 4) list.classList.add("hang-right");
+    });
+    return opts;
+  }
+
   // one on/off button bound to a boolean pref, styled like a segmented button
   function prefToggle(label, title, prefKey) {
     const b = document.createElement("button");
@@ -3601,7 +3622,7 @@
     pop.appendChild(prefRow("Pitch circle", "Show a circle beside the staff with the twelve notes round it: the chord's notes join into a shape, the harp's ripple, and the chord's root is ringed.", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "circleShow"));
-    pop.appendChild(prefRow("Tonnetz", "Show the notes on a grid of fifths across and thirds on the slant, where every triangle is a major or minor triad: the chord lights its triangles, and a move to a neighbouring triangle (two notes kept, one moved by a step) is named under it.", [
+    pop.appendChild(prefRow("Tonnetz", "Show the notes on a grid of fifths across and thirds on the slant, where every triangle is a major or minor triad: each chord lights its shape in the same place in its key, and each change of chord is described under it (which notes stayed, which moved).", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "tonnetzShow"));
     pop.appendChild(prefRow("Chord history", "Show the last chords played under the staff, each with its roman numeral in the key and whether it is home, motion or tension.", [

@@ -32,6 +32,8 @@ window.Prefs = (function () {
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
     // whether the Tonnetz is shown in the Play view's row
     tonnetzShow: { def: "on",    ok: v => v === "on" || v === "off" },
+    // where the Tonnetz draws a chord: in its root's seat in the key, or (outside the key) near the last one
+    tonnetzPlace: { def: "key",  ok: v => v === "key" || v === "follow" },
     // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)
     focusHide: { def: [],        ok: v => Array.isArray(v) && v.every(x => ["readout", "pads", "rhythm"].includes(x)) },
     // the pitch circle labels its dots by degree from the chord's root, and/or turns to put the root at the top
