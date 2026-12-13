@@ -213,6 +213,7 @@
     const hide = Prefs.get("focusHide");
     FOCUS_PARTS.forEach(p => document.body.classList.toggle("focus-no-" + p, hide.includes(p)));
     focusSyncs.forEach(f => f());
+    Object.values(resizers).forEach(r => r.sync());   // the mirror's grip names what it now holds
   }
   // `refocus: false` when the caller moves focus itself (a view switch hides the Focus button)
   function setPlayFocus(on, opts) {
@@ -293,9 +294,15 @@
    * to 16 px (resize.js). Sizes live in the focusSizes pref, one per part, and only the
    * focus view's CSS reads them, so the full Play view keeps its own layout. */
   const resizers = {};   // part -> { el, sync }
+  // the mirror's part holds the chord name and the pads and harp, either of which can be hidden
+  function mirrorLabel() {
+    const hide = Prefs.get("focusHide");
+    if (hide.includes("pads")) return "the chord name";
+    return hide.includes("readout") ? "the pads and harp" : "the chord name, pads and harp";
+  }
   function focusParts() {
     return [
-      { key: "mirror", label: "the pads and harp", el: deviceMap && deviceMap.el, min: 320 },
+      { key: "mirror", label: mirrorLabel, el: deviceMap && deviceMap.el, min: 320 },
       { key: "staff", label: "the notation", el: staffView && staffView.el, min: 240 },
       // one size for a single circle and another for the pair (Both), which is twice as wide
       { key: () => (circleView && circleView.el.classList.contains("has-pair") ? "circlePair" : "circle"),

@@ -43,7 +43,7 @@
     return Math.max(0.1, Math.min(1, drawn / r.width));
   }
 
-  // opts: { label, step = 16, min = 120, max (px, or a function giving the room
+  // opts: { label (or a function giving it), step = 16, min = 120, max (px, or a function giving the room
   // available), get() -> saved width or null, set(width | null) }
   function attach(el, opts) {
     const step = opts.step || 16;
@@ -59,9 +59,13 @@
     grip.type = "button";
     grip.className = "rs-handle";
     grip.setAttribute("role", "slider");
-    grip.setAttribute("aria-label", `Width of ${opts.label}`);
-    grip.title = `Resize ${opts.label}: drag, or arrow keys; double-click or Home for its natural size`;
     el.appendChild(grip);
+    // the label can be a function, for a part whose contents change (re-read on sync)
+    function relabel() {
+      const label = typeof opts.label === "function" ? opts.label() : opts.label;
+      grip.setAttribute("aria-label", `Width of ${label}`);
+      grip.title = `Resize ${label}: drag, or arrow keys; double-click or Home for its natural size`;
+    }
 
     function describe(w) {
       grip.setAttribute("aria-valuemin", String(min));
@@ -83,7 +87,7 @@
     }
     const saved = () => { const w = opts.get(); return Number.isFinite(w) ? w : null; };
     // the saved size, re-read whenever the host says it may have changed
-    function sync() { apply(saved()); }
+    function sync() { relabel(); apply(saved()); }
     function commit(w) { apply(w); opts.set(w); }
 
     // the width a drag starts from, and how the corner moves per px of width: (kx, ky)

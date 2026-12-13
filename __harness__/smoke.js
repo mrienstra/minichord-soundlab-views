@@ -109,8 +109,20 @@ f.onload = () => setTimeout(() => {
       } else out.focusResize = "no grip on the circle";
       const padsBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Pads & harp");
       padsBtn.click();
+      const mGrip = d.querySelector("#middle-content > .devicemap-root > .rs-handle");
+      const gripName = () => (mGrip ? mGrip.getAttribute("aria-label") : "no grip");
       out.focusHidesPads = !shown(".dm-grid") && shown(".dm-ro-wrap") && padsBtn.getAttribute("aria-pressed") === "false";
-      padsBtn.click();   // leave the saved pref as found
+      // the mirror's grip names what's left in it, and with nothing left the part goes
+      const nameBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Chord name");
+      const named1 = gripName();
+      nameBtn.click();
+      const gone = !shown("#middle-content > .devicemap-root");
+      padsBtn.click();
+      const named2 = gripName();
+      nameBtn.click();   // leave the saved pref as found
+      const named3 = gripName();
+      out.focusMirrorLabel = named1 === "Width of the chord name" && gone && named2 === "Width of the pads and harp"
+        && named3 === "Width of the chord name, pads and harp" ? true : JSON.stringify({ named1, gone, named2, named3 });
       const term = d.querySelector("#middle-content [data-term]");   // a glossary popover open: Escape closes it, not focus
       if (term) {
         term.click();
@@ -192,6 +204,7 @@ function serve() {
         ["Escape closes the circle options", r.circleOptsEscape === true, r.circleOptsEscape],
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
+        ["the mirror's grip names what it shows; empty, it hides", r.focusMirrorLabel === true, r.focusMirrorLabel],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
         ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
         ["focus: a click doesn't resize; a drag grows the face in 16 px steps", r.focusResize === true, r.focusResize],

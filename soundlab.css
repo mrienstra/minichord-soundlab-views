@@ -2196,7 +2196,8 @@ body.play-focus.focus-no-readout #middle-content .dm-ro-wrap,
 body.play-focus.focus-no-pads #middle-content .dm-sharp-row,
 body.play-focus.focus-no-pads #middle-content .dm-grid,
 body.play-focus.focus-no-pads #middle-content .dm-harp,
-body.play-focus.focus-no-rhythm #middle-content > .play-rhythm-wrap { display: none; }
+body.play-focus.focus-no-rhythm #middle-content > .play-rhythm-wrap,
+body.play-focus.focus-no-readout.focus-no-pads #middle-content > .devicemap-root { display: none; }
 /* with the width, the staff and circle would scale past the screen's height:
    cap them by height so the default set (all five parts) fits one screen */
 body.play-focus .play-views > .circle-panel { max-width: 28rem; }
