@@ -21,9 +21,11 @@
  * remembers up to KEEP, so widening it brings older chords back.
  * Unlaid-out (hidden, or the headless harness), it holds SLOTS.
  *
- * A re-reading of the same root within REREAD_MS (a fourth voice landing, a
- * slash added) replaces the newest entry instead of adding one; the same root
- * played again later (C, then C minor) is a new entry.
+ * A re-reading of the same root within REREAD_MS of the newest entry's first
+ * reading (a fourth voice landing as the chord goes down) replaces it instead of
+ * adding one; the same root changed later (F held, then F/C; C, then C minor) is a
+ * new entry. The same reading again changes nothing, and in particular doesn't
+ * hold the window open: the readout re-reads a held chord often.
  */
 (function (window) {
   "use strict";
@@ -72,7 +74,7 @@
     root.appendChild(legend);
 
     let key = 0;
-    let lastAt = 0;       // when the newest entry was last read
+    let entryAt = 0;      // when the newest entry was first read
     const entries = [];   // { name, rootPc, type, bassPc }, the pitch classes as fingered in the key
 
     // how many chips the list's width holds (CSS sizes them from --cs-n, so they fill it
@@ -142,14 +144,16 @@
         const last = entries[entries.length - 1];
         const now = Date.now();
         if (last && last.name === entry.name && last.type === entry.type && last.bassPc === entry.bassPc && last.rootPc === entry.rootPc) {
-          lastAt = now;   // the same reading again
-          return;
+          return;   // the same reading again
         }
-        if (last && last.rootPc === entry.rootPc && now - lastAt < REREAD_MS) {
-          entries[entries.length - 1] = entry;   // the chord just read, refined
-          lastAt = now;
+        if (last && last.rootPc === entry.rootPc && now - entryAt < REREAD_MS) {
+          // the chord just read, refined; back to the one before it (Faug, a moment of Fm, Faug
+          // again), it was only a passing reading and folds into that one
+          const prev = entries[entries.length - 2];
+          if (prev && prev.name === entry.name && prev.type === entry.type && prev.bassPc === entry.bassPc && prev.rootPc === entry.rootPc) { entries.pop(); entryAt = 0; }
+          else entries[entries.length - 1] = entry;
         } else {
-          lastAt = now;
+          entryAt = now;
           entries.push(entry);
           if (entries.length > KEEP) entries.shift();
         }

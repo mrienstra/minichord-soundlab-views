@@ -6,7 +6,8 @@
  * secondary dominant; C minor, borrowed; F augmented; Am6's F#; a microtonal
  * type) reads "outside", while Cmaj7, Dm6, G7sus4 and Bm7♭5 read in the key;
  * a slash bass outside the key gets an altered degree; a re-reading of the same root
- * replaces the newest entry; a null readout adds nothing; the strip keeps
+ * soon after the newest entry's first reading replaces it (held longer, it's a new entry,
+ * and a passing reading that goes straight back folds away); a null readout adds nothing; the strip keeps
  * eight; a change of key re-reads every numeral.
  *
  * Then every neonpad capture is replayed through the Play mirror with the
@@ -117,6 +118,23 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
   if (st().length !== 1 || st()[0].name !== "Cmaj7") fail(`a refinement 100 ms on replaces: ${JSON.stringify(st())}`);
   advance(1000); s.push(C("Cm", 0, "minor"));
   if (st().length !== 2 || st()[1].fn !== "outside") fail(`C then C minor a second later are two entries: ${JSON.stringify(st())}`);
+  // a held chord is re-read often; that doesn't keep it open to refinement: F held, then F/C
+  s.clear();
+  s.push(C("F", 5, "major"));
+  for (let t = 0; t < 10; t++) { advance(150); s.push(C("F", 5, "major")); }
+  s.push(C("F/C", 5, "major", 0));
+  if (st().map(e => e.name).join(" ") !== "F F/C") fail(`F held a while, then F/C, is two entries: ${JSON.stringify(st())}`);
+  // a passing reading that goes straight back folds into the chord before it, which stays settled
+  s.clear();
+  s.push(C("Faug", 5, "aug")); advance(1000); s.push(C("Fm", 5, "minor")); advance(90); s.push(C("Faug", 5, "aug"));
+  if (st().map(e => e.name).join(" ") !== "Faug") fail(`Faug, a moment of Fm, Faug again is one entry: ${JSON.stringify(st())}`);
+  advance(100); s.push(C("F", 5, "major"));
+  if (st().map(e => e.name).join(" ") !== "Faug F") fail(`after a fold, the next change is a new entry: ${JSON.stringify(st())}`);
+  // refinements chain only within REREAD_MS of the first reading
+  s.clear();
+  s.push(C("C", 0, "major")); advance(150); s.push(C("C7", 0, "seventh")); advance(150); s.push(C("Cmaj7", 0, "maj_seventh"));
+  advance(150); s.push(C("C6", 0, "maj_sixth"));
+  if (st().map(e => e.name).join(" ") !== "Cmaj7 C6") fail(`a refinement 450 ms after the first reading is a new entry: ${JSON.stringify(st())}`);
 
   // transposed: a C fingering sounding as D, in the key of C transposed up two, is still I
   s.clear();
