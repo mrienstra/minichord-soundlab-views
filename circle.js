@@ -135,10 +135,12 @@
     // chord name in the middle stays outside it, upright.
     const face = el("g", { class: "circle-face" }, svg);
     el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, face);
-    // the root rings, under the shapes: the polygon's edge draws over the ring, not under it
+    // the root rings, under the shape: its solid fill covers the ring's arc inside it and its
+    // edges cross over the ring. The trail goes above the shape (dashed, no fill), so the
+    // filled shape doesn't hide the part of the last chord's outline that falls inside it.
     const ringLayer = el("g", { class: "circle-rings" }, face);
-    const trail = el("polygon", { class: "circle-trail", points: "" }, face);   // behind the live shape
     const shape = el("polygon", { class: "circle-shape", points: "" }, face);
+    const trail = el("polygon", { class: "circle-trail", points: "" }, face);
 
     // each dot is drawn at the origin and moved into place by its group's CSS
     // transform, so a change of order can glide every dot at once
