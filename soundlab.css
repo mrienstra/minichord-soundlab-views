@@ -2155,6 +2155,19 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
 .layout.devicemap .play-views { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
 .play-views > .staff-panel { flex: 2 1 15rem; min-width: 0; }
 .play-views > .circle-panel { flex: 1 1 9rem; min-width: 0; max-width: 18rem; }
+/* both orders: the second circle sits inside the first's panel, beside its circle,
+   sharing the controls above and the legend below; the panel widens to hold two */
+.play-views > .circle-panel.has-pair { flex: 2 1 18rem; max-width: 36rem; }
+.circle-panel.has-pair { display: flex; flex-wrap: wrap; align-items: center; }
+.circle-panel.has-pair > .circle-controls,
+.circle-panel.has-pair > .circle-legend,
+.circle-panel.has-pair > .circle-approx { flex: 0 0 100%; }
+.circle-panel.has-pair > .circle-facebox,
+.circle-panel.has-pair > .circle-panel.is-secondary { flex: 1 1 8rem; min-width: 0; }
+.circle-panel.is-secondary { background: none; border: 0; box-shadow: none; padding: 0; }
+/* each face's order, written above it only when two sit side by side (circle.js) */
+.circle-order-cap { font-size: 0.68rem; font-weight: 600; color: var(--text-dim); text-align: center; }
+.circle-order-cap:empty { display: none; }
 
 /* ---- focus view (body.play-focus): Play with only the parts the player picks
    No header, side columns, section headings, captions, rhythm blurb or rhythm
@@ -2187,6 +2200,7 @@ body.play-focus.focus-no-rhythm #middle-content > .play-rhythm-wrap { display: n
 /* with the width, the staff and circle would scale past the screen's height:
    cap them by height so the default set (all five parts) fits one screen */
 body.play-focus .play-views > .circle-panel { max-width: 28rem; }
+body.play-focus .play-views > .circle-panel.has-pair { max-width: 56rem; }
 body.play-focus .staff-svg { max-height: 26vh; }
 body.play-focus .circle-svg { max-height: 30vh; }
 

@@ -56,7 +56,7 @@ f.onload = () => setTimeout(() => {
     d.querySelector('#view-switch .view-btn[data-view="play"]').click();
     out.playGrid = d.querySelectorAll(".dm-chord").length;            // 21 chord pads
     out.harpStrings = d.querySelectorAll(".dm-string").length;        // 12 strings
-    out.circleDots = d.querySelectorAll(".play-views .circle-panel .circle-node").length;   // 12 pitch classes
+    out.circleDots = d.querySelectorAll(".play-views > .circle-panel > .circle-facebox .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
     const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
     const toggles = Array.from(d.querySelectorAll(".circle-controls .circle-opt-list .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
@@ -73,7 +73,17 @@ f.onload = () => setTimeout(() => {
     const gBefore = gNode();
     (orderBtns.find(b => b.textContent === "Fifths") || { click() {} }).click();
     out.circleOrderMoves = !!gBefore && gNode() !== gBefore;
+    // both orders: a second circle appears beside the first, in fifths order (G a step from C)
+    const second = d.querySelector(".circle-panel.is-secondary");
+    const gIn = root => ((root && root.querySelectorAll(".circle-node")[7]) || { style: {} }).style.transform;
+    (orderBtns.find(b => b.textContent === "Both") || { click() {} }).click();
+    const firstFace = d.querySelector(".play-views > .circle-panel > .circle-facebox");
+    const caps = Array.from(d.querySelectorAll(".circle-order-cap")).map(c => c.getClientRects().length ? c.textContent : "").join("/");
+    out.circleBoth = !!second && second.getClientRects().length > 0 && second.querySelectorAll(".circle-node").length === 12
+      && gIn(firstFace) === gBefore && gIn(second) !== gBefore && caps === "chromatic/fifths";
+    if (!out.circleBoth) out.circleBoth = "captions " + caps;
     (orderBtns.find(b => b.textContent === "Chromatic") || { click() {} }).click();   // leave the saved pref as found
+    out.circleBothOff = !!second && second.getClientRects().length === 0;
     // focus view: in with the button, a part hidden from the bar, out with Escape
     const shown = sel => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0; };
     try {
@@ -149,8 +159,10 @@ function serve() {
         ["the chord history gets the chord", r.stripChips === 1, r.stripChips],
         ["the focus bar has a History toggle", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
-        ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
+        ["pitch circle order switch", r.circleOrderBtns === 3, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
+        ["Both shows a fifths circle beside the chromatic one", r.circleBoth === true, r.circleBoth],
+        ["Chromatic hides the second circle again", r.circleBothOff === true, r.circleBothOff],
         ["pitch circle toggles and their defaults", r.circleToggles === "Trail=true Degrees=false Root up=false Octaves=false", r.circleToggles],
         ["circle options open over the circle", r.circleOptsOverlay === true, r.circleOptsOverlay],
         ["Escape closes the circle options", r.circleOptsEscape === true, r.circleOptsEscape],

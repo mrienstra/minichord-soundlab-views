@@ -119,17 +119,28 @@
   // Its CSS rule shortens CSS animations only; the ripple is a Web Animation, so it asks.
   const reducedMotion = () => document.documentElement.classList.contains("motion-off");
 
-  function create() {
+  // opts.secondary: a second circle shown beside the first (the host's "both" orders). It has
+  // no controls, legend or tuning note of its own: the first one's serve both.
+  function create(opts) {
+    opts = opts || {};
     const root = document.createElement("div");
-    root.className = "circle-panel";
+    root.className = "circle-panel" + (opts.secondary ? " is-secondary" : "");
 
     // the host fills this with the order switch (it owns the preference)
     const controls = document.createElement("div");
     controls.className = "circle-controls";
-    root.appendChild(controls);
+    if (!opts.secondary) root.appendChild(controls);
 
+    // the face and, above it, a caption naming its order (written only when two circles sit
+    // side by side, showOrderCaption). The caption is HTML, not SVG text: Chrome can leave SVG
+    // text set while the Play view is still hidden unlaid-out, at zero width, for good.
+    const faceBox = document.createElement("div");
+    faceBox.className = "circle-facebox";
+    const orderCap = document.createElement("div");
+    orderCap.className = "circle-order-cap";
     const svg = el("svg", { class: "circle-svg", viewBox: `0 0 ${SIZE} ${SIZE}`, role: "img" });
-    root.appendChild(svg);
+    faceBox.append(orderCap, svg);
+    root.appendChild(faceBox);
 
     // everything that turns with "root up": the track, the shapes and the dots. The
     // chord name in the middle stays outside it, upright.
@@ -158,18 +169,19 @@
     }
 
     const nameText = el("text", { class: "circle-name", x: MID, y: MID, "text-anchor": "middle", "dominant-baseline": "central" }, svg);
+    let captionOn = false;
 
     const legend = document.createElement("div");
     legend.className = "circle-legend";
     legend.innerHTML = '<span class="k-chord">● <b>chord</b></span><span class="k-harp">○ <b>harp</b></span>'
       + '<span class="k-rhythm">● <b>rhythm</b></span><span class="k-root">◎ <b>root</b></span>';
-    root.appendChild(legend);
+    if (!opts.secondary) root.appendChild(legend);
 
     const approxNote = document.createElement("div");
     approxNote.className = "circle-approx";
     approxNote.textContent = "This tuning divides the octave finer than twelve: each note is shown at its nearest semitone.";
     approxNote.hidden = true;
-    root.appendChild(approxNote);
+    if (!opts.secondary) root.appendChild(approxNote);
 
     let key = 0;
     let order = "chromatic";
@@ -207,6 +219,7 @@
         n.ringPos.style.transform = t;
         placeOct(n, pc);
       });
+      orderCap.textContent = captionOn ? (order === "fifths" ? "fifths" : "chromatic") : "";
       svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order`
         + (rootUp ? ", turned to put the chord's root at the top" : "") + ": the notes sounding, by pitch class");
     }
@@ -374,6 +387,8 @@
         glideT = setTimeout(settle, GLIDE_MS);
       },
       controls,
+      // name this face's order above it, for when two circles are side by side
+      showOrderCaption(on) { captionOn = !!on; place(); },
       // label the dots by degree from the sounding root (R, 3, ♭7) instead of by name
       setDegrees(on) { degreesOn = !!on; refresh(); },
       // turn the face so the sounding root sits at twelve o'clock

@@ -170,6 +170,19 @@
   let deviceMap = null;        // live "Play" view (devicemap.js), mounted in render()
   let staffView = null;        // live notation under the mirror (staff.js)
   let circleView = null;       // live pitch-class circle beside the staff (circle.js)
+  let circleView2 = null;      // a second one, in fifths order, beside it when the order is "both"
+  // what one circle hears, both hear: notes, chord, key, rhythm, options
+  const eachCircle = fn => { if (circleView) fn(circleView); if (circleView2) fn(circleView2); };
+  // the second circle shows only with the first, and only when both orders are asked for
+  function syncCircleVisibility() {
+    const show = Prefs.get("circleShow") !== "off";
+    const pair = show && Prefs.get("circleOrder") === "both";
+    if (circleView) { circleView.el.hidden = !show; circleView.el.classList.toggle("has-pair", pair && !!circleView2); }
+    if (circleView2) circleView2.el.hidden = !pair;
+    eachCircle(cv => cv.showOrderCaption(pair && !!circleView2));
+  }
+  // "both": the first circle chromatic, the second (always fifths) beside it
+  const primaryOrder = v => (v === "fifths" ? "fifths" : "chromatic");
   let stripView = null;        // the last few chords, with roman numerals (chordstrip.js)
   // The staff keeps its own key rather than reading the patch, so every path that
   // replaces the patch has to tell it. Missing one leaves the staff drawing the
@@ -180,7 +193,7 @@
   // The pitch circle labels its resting dots by the same key, so it rides along.
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
-    if (circleView) circleView.setKey(patch[35] || 0);
+    eachCircle(cv => cv.setKey(patch[35] || 0));
     if (stripView) stripView.setKey(patch[35] || 0);
     syncReadoutViews();   // the staff's roman numeral is read in the key
     updateEdoNotice();
@@ -284,7 +297,8 @@
   function syncReadoutViews() {
     if (!deviceMap || !deviceMap.readoutChord) return;
     const c = deviceMap.readoutChord();
-    if (circleView) circleView.setChord(c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null);
+    const named = c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null;
+    eachCircle(cv => cv.setChord(named));
     // the numeral is read against the key as it sounds: take the transpose off the sounding
     // pitch classes and read them in the key as fingered (the strip does the same itself)
     const unshift = pc => (pc == null ? null : (((pc - (c.keyShift || 0)) % 12) + 12) % 12);
@@ -457,6 +471,7 @@
       middleRoot.appendChild(playViews);
       if (!staffView && window.Staff) staffView = window.Staff.create();
       if (!circleView && window.PitchCircle) circleView = window.PitchCircle.create();
+      if (!circleView2 && window.PitchCircle) circleView2 = window.PitchCircle.create({ secondary: true });
       const speller = (role, midi) => deviceMap ? deviceMap.spellSounding(role, midi) : null;
       if (staffView) {
         playViews.appendChild(staffView.el);
@@ -465,12 +480,20 @@
       }
       if (circleView) {
         playViews.appendChild(circleView.el);
-        circleView.setSpeller(speller);
-        circleView.el.hidden = Prefs.get("circleShow") === "off";
+        if (circleView2) {
+          // inside the first circle's panel, right after its circle: one panel, one set of
+          // controls and one legend for the pair
+          const firstFace = circleView.el.querySelector(".circle-facebox");
+          if (firstFace) firstFace.after(circleView2.el); else circleView.el.appendChild(circleView2.el);
+          circleView2.setOrder("fifths", true);
+        }
+        eachCircle(cv => cv.setSpeller(speller));
+        syncCircleVisibility();
         if (!circleView.controls.firstChild) {
           const orderSeg = segButtons([
             { label: "Chromatic", value: "chromatic", title: "A semitone per step round the circle: every chord quality keeps one shape in every key" },
             { label: "Fifths", value: "fifths", title: "A fifth per step: F C G D A E B side by side, as the chord columns are, so chords a fifth apart are neighbours" },
+            { label: "Both", value: "both", title: "Two circles side by side, chromatic and fifths, showing the same notes" },
           ], v => Prefs.set("circleOrder", v));
           orderSeg.el.setAttribute("role", "group");
           orderSeg.el.setAttribute("aria-label", "Pitch circle order");
@@ -494,11 +517,13 @@
           document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
           circleView.controls.append(orderSeg.el, opts);
         }
-        circleView.setTrail(Prefs.get("circleTrail"));
-        circleView.setDegrees(Prefs.get("circleDegrees"));
-        circleView.setRootUp(Prefs.get("circleRootUp"));
-        circleView.setOctaves(Prefs.get("circleOctaves"));
-        circleView.setOrder(Prefs.get("circleOrder"), true);
+        eachCircle(cv => {
+          cv.setTrail(Prefs.get("circleTrail"));
+          cv.setDegrees(Prefs.get("circleDegrees"));
+          cv.setRootUp(Prefs.get("circleRootUp"));
+          cv.setOctaves(Prefs.get("circleOctaves"));
+        });
+        circleView.setOrder(primaryOrder(Prefs.get("circleOrder")), true);
         syncReadoutViews();
       }
       // the chord history, under the staff and the circle
@@ -776,20 +801,20 @@
   Prefs.subscribe("spelling", v => {
     if (deviceMap && deviceMap.setSpelling) deviceMap.setSpelling(v);
     if (staffView && staffView.reflow) staffView.reflow();
-    if (circleView) circleView.reflow();
+    eachCircle(cv => cv.reflow());
   });
   Prefs.subscribe("staffShow", v => {
     if (!staffView) return;
     staffView.el.hidden = v === "off";
     if (v !== "off" && staffView.fit) staffView.fit();
   });
-  Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
+  Prefs.subscribe("circleShow", syncCircleVisibility);
   Prefs.subscribe("stripShow", v => { if (stripView) stripView.el.hidden = v === "off"; });
-  Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(v); });
-  Prefs.subscribe("circleTrail", v => { if (circleView) circleView.setTrail(v); });
-  Prefs.subscribe("circleDegrees", v => { if (circleView) circleView.setDegrees(v); });
-  Prefs.subscribe("circleRootUp", v => { if (circleView) circleView.setRootUp(v); });
-  Prefs.subscribe("circleOctaves", v => { if (circleView) circleView.setOctaves(v); });
+  Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(primaryOrder(v)); syncCircleVisibility(); });
+  Prefs.subscribe("circleTrail", v => eachCircle(cv => cv.setTrail(v)));
+  Prefs.subscribe("circleDegrees", v => eachCircle(cv => cv.setDegrees(v)));
+  Prefs.subscribe("circleRootUp", v => eachCircle(cv => cv.setRootUp(v)));
+  Prefs.subscribe("circleOctaves", v => eachCircle(cv => cv.setOctaves(v)));
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {
@@ -1076,6 +1101,7 @@
       // never get stuck on if an unlock path is ever missed
       if (staffView && staffView.setRhythm) staffView.setRhythm(locked && connected());
       if (circleView) circleView.setRhythm(locked && connected());
+      if (circleView2) circleView2.setRhythm(locked && connected());
       if (paused) { setHead(-1); tickT = setTimeout(tick, 30); return; }   // playhead off in both modes
       if (connected()) {
         if (locked) {
@@ -7114,7 +7140,7 @@
     controller.onConnectionChange = (connected, msg) => {
       if (!connected) updateConnectionUI(false, autoConnecting ? "" : msg);
       if (deviceMap) deviceMap.setConnected(connected);
-      if (!connected && circleView) circleView.clear();   // nothing sounds once the device is gone
+      if (!connected) eachCircle(cv => cv.clear());   // nothing sounds once the device is gone
       midiRec.connection(connected);
     };
     controller.onDataReceived = data => loadFromDevice(data);
@@ -7127,9 +7153,7 @@
       if (staffView) {
         if (type === "on") staffView.noteOn(role, note); else staffView.noteOff(role, note);
       }
-      if (circleView) {
-        if (type === "on") circleView.noteOn(role, note); else circleView.noteOff(role, note);
-      }
+      eachCircle(cv => { if (type === "on") cv.noteOn(role, note); else cv.noteOff(role, note); });
       if (role === "chord") rhythmSync.onChordNote(type, note);
     };
     controller.onBendEvent = (role, channel, value) => {
