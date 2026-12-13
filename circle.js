@@ -12,7 +12,9 @@
  * can be seen. Two root-relative options: label the dots by their degree from
  * the chord's root (R, 3, 5, ♭7) rather than by name, and turn the face so the
  * root sits at twelve o'clock, so every chord of one quality points the same
- * way whatever its root.
+ * way whatever its root. And an octave option, which puts back what the face
+ * folds away: beside each lit dot, outside the circle, the octaves it is
+ * sounding in (F/C as C4 A4 C5 F5 shows "4 5" by C).
  *
  * Octaves fold together here: C3 and C5 are the same dot. The staff keeps the
  * register; this view keeps the shape.
@@ -36,6 +38,9 @@
   const RADIUS = 90;             // centre of the dots
   const DOT = 17;                // dot radius: room for a two-character label at a readable size
   const ROOT_RING = DOT + 4;     // the held chord's root wears a second ring
+  const OCT_GAP = ROOT_RING + 7; // the octave numbers sit this far out from a dot's centre, clear of the root ring
+  const OCT_MARGIN = 24;         // room round the face for them, added to the viewBox while they are on
+  const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];   // C D E F G A B
 
   // where a pitch class sits on the face, C at twelve o'clock either way. Seven
   // semitones is a fifth, and 7 is its own inverse mod 12, so the fifths order is
@@ -130,6 +135,8 @@
     // chord name in the middle stays outside it, upright.
     const face = el("g", { class: "circle-face" }, svg);
     el("circle", { class: "circle-track", cx: MID, cy: MID, r: RADIUS }, face);
+    // the root rings, under the shapes: the polygon's edge draws over the ring, not under it
+    const ringLayer = el("g", { class: "circle-rings" }, face);
     const trail = el("polygon", { class: "circle-trail", points: "" }, face);   // behind the live shape
     const shape = el("polygon", { class: "circle-shape", points: "" }, face);
 
@@ -137,13 +144,15 @@
     // transform, so a change of order can glide every dot at once
     const nodes = [];
     for (let pc = 0; pc < 12; pc++) {
+      const ringPos = el("g", { class: "circle-ringpos" }, ringLayer);   // placed with its dot
+      const ring = el("circle", { class: "circle-root-ring", cx: 0, cy: 0, r: ROOT_RING }, ringPos);
       const g = el("g", { class: "circle-node" }, face);
       const ripple = el("circle", { class: "circle-ripple", cx: 0, cy: 0, r: DOT }, g);
-      const ring = el("circle", { class: "circle-root-ring", cx: 0, cy: 0, r: ROOT_RING }, g);
       const dot = el("circle", { class: "circle-dot", cx: 0, cy: 0, r: DOT }, g);
       const text = el("text", { class: "circle-label", x: 0, y: 0, "text-anchor": "middle", "dominant-baseline": "central" }, g);
       text.textContent = SHARP_NAMES[pc];
-      nodes.push({ g, ripple, ring, dot, text, cls: "", name: SHARP_NAMES[pc] });
+      const oct = el("text", { class: "circle-oct", x: 0, y: 0, "text-anchor": "middle", "dominant-baseline": "central" }, g);
+      nodes.push({ g, ripple, ringPos, ring, dot, text, oct, cls: "", ringCls: "", name: SHARP_NAMES[pc], octText: "", octKey: "", octAnchor: "middle" });
     }
 
     const nameText = el("text", { class: "circle-name", x: MID, y: MID, "text-anchor": "middle", "dominant-baseline": "central" }, svg);
@@ -171,16 +180,30 @@
     let chord = null;              // { name, rootPc } from the mirror's readout, or null
     let lastName = null, lastPoints = null, lastShapeCls = null, lastNameCls = null;
     let trailOn = true;
-    let degreesOn = false, rootUp = false;
+    let degreesOn = false, rootUp = false, octavesOn = false;
     let faceAngle = 0;             // degrees, unwrapped so each turn takes the short way round
     let shownSince = 0;            // when the current shape went up (Date.now)
     let trailPoints = "", trailT = null, trailAnim = null;
     const sounding = { chord: new Map(), harp: new Map() };   // midi -> count
 
+    // an octave list sits out along its dot's spoke, upright, anchored on the side away from the
+    // circle (left of a dot on the left, right of one on the right, centred at top and bottom)
+    function placeOct(n, pc) {
+      const a = slotOf(pc, order) * 30;
+      const ux = Math.sin(a * Math.PI / 180), uy = -Math.cos(a * Math.PI / 180);
+      n.oct.style.transform = `translate(${(ux * OCT_GAP).toFixed(1)}px, ${(uy * OCT_GAP).toFixed(1)}px) rotate(${-faceAngle}deg)`;
+      const side = Math.sin((a + faceAngle) * Math.PI / 180);
+      const anchor = side > 0.35 ? "start" : side < -0.35 ? "end" : "middle";
+      if (anchor !== n.octAnchor) { n.octAnchor = anchor; n.oct.setAttribute("text-anchor", anchor); }
+    }
+
     function place() {
       nodes.forEach((n, pc) => {
         const [x, y] = xyOf(slotOf(pc, order));
-        n.g.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        const t = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+        n.g.style.transform = t;
+        n.ringPos.style.transform = t;
+        placeOct(n, pc);
       });
       svg.setAttribute("aria-label", `Pitch circle in ${order === "fifths" ? "fifths" : "chromatic"} order`
         + (rootUp ? ", turned to put the chord's root at the top" : "") + ": the notes sounding, by pitch class");
@@ -197,7 +220,7 @@
       if (delta === 0) return;
       faceAngle += delta;
       face.style.transform = `rotate(${faceAngle}deg)`;
-      nodes.forEach(n => { n.text.style.transform = `rotate(${-faceAngle}deg)`; });
+      nodes.forEach((n, pc) => { n.text.style.transform = `rotate(${-faceAngle}deg)`; placeOct(n, pc); });
     }
 
     function setTrailPoints(pts) {
@@ -210,6 +233,14 @@
       // the fade is for the eye; the timer is what actually takes the trail away
       if (trail.animate) trailAnim = trail.animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: TRAIL_MS, easing: "ease-in", fill: "forwards" });
       trailT = setTimeout(() => setTrailPoints(""), TRAIL_MS);
+    }
+
+    // the octave a note is written in, scientific pitch (C4 is middle C), by its spelled letter
+    // as the staff writes it: a B# sounding as C4 is B#3, a C♭ sounding as B3 is C♭4
+    function octaveOf(role, midi) {
+      const sp = speller(role, midi);
+      if (sp && Number.isInteger(sp.letter)) return Math.round((midi - LETTER_PC[sp.letter]) / 12) - 1;
+      return Math.floor(Math.round(midi) / 12) - 1;
     }
 
     // pitch class -> the first sounding midi note on it, so a lit dot can wear that note's spelling
@@ -230,6 +261,18 @@
       // root itself would flip every label between degree and name note by note. They hold the
       // last chord read until the readout reads another.
       const rooted = !!chord && chord.rootPc != null;
+      // pitch class -> (octave -> { chord: whether the chord has that one })
+      const octaves = new Map();
+      if (octavesOn) {
+        ["chord", "harp"].forEach(role => sounding[role].forEach((count, midi) => {
+          const pc = pcOf(midi), oct = octaveOf(role, midi);
+          const byOct = octaves.get(pc) || new Map();
+          const o = byOct.get(oct) || { chord: false };
+          if (role === "chord") o.chord = true;
+          byOct.set(oct, o);
+          octaves.set(pc, byOct);
+        }));
+      }
 
       nodes.forEach((n, pc) => {
         const inChord = chordPcs.has(pc), inHarp = harpPcs.has(pc);
@@ -239,6 +282,24 @@
           + (inHarp ? " is-harp" : "")
           + (isRoot ? " is-root" : "");
         if (cls !== n.cls) { n.cls = cls; n.g.setAttribute("class", cls); }
+        const ringCls = "circle-ringpos" + (isRoot ? " is-root" : "");
+        if (ringCls !== n.ringCls) { n.ringCls = ringCls; n.ringPos.setAttribute("class", ringCls); }
+        // the octaves it sounds in, lowest first, each in the harp's colour when only the harp
+        // has it (rebuilt only when the list changes, which is once per note at most)
+        const octs = octavesOn ? octaves.get(pc) : null;
+        const list = octs ? [...octs.keys()].sort((p, q) => p - q) : [];
+        const octKey = list.map(o => o + (octs.get(o).chord ? "c" : "h")).join(" ");
+        if (octKey !== n.octKey) {
+          n.octKey = octKey;
+          n.octText = list.join(" ");
+          n.oct.textContent = "";
+          list.forEach((o, i) => {
+            const t = document.createElementNS(SVG, "tspan");
+            if (!octs.get(o).chord) t.setAttribute("class", "is-harp");
+            t.textContent = (i ? " " : "") + o;
+            n.oct.appendChild(t);
+          });
+        }
         const role = inChord ? "chord" : inHarp ? "harp" : null;
         const name = degreesOn && rooted
           ? degree(pc, chord.rootPc, chord.name)
@@ -320,6 +381,13 @@
         place();
         refresh();
       },
+      // the octaves each lit note sounds in, as numbers outside the circle by its dot
+      setOctaves(on) {
+        octavesOn = !!on;
+        const m = octavesOn ? OCT_MARGIN : 0;
+        svg.setAttribute("viewBox", `${-m} ${-m} ${SIZE + 2 * m} ${SIZE + 2 * m}`);
+        refresh();
+      },
       // whether a held chord leaves a fading trail when the next one replaces it
       setTrail(on) { trailOn = !!on; if (!trailOn) setTrailPoints(""); },
       // a divided octave (19, 24, 31) only fits this face to the nearest semitone
@@ -348,6 +416,9 @@
         return {
           lit: nodes.map(n => n.cls),
           labels: nodes.map(n => n.name),
+          octaves: nodes.map(n => n.octText), octRoles: nodes.map(n => n.octKey), octAnchors: nodes.map(n => n.octAnchor),
+          rootRings: nodes.map(n => / is-root/.test(n.ringCls)),
+          ringsUnderShape: face.nodeKids ? face.nodeKids.indexOf(ringLayer) < face.nodeKids.indexOf(shape) : null,
           faceAngle, labelTurns: nodes.map(n => n.text.style.transform || ""),
           order, moving: root.classList.contains("circle-moving"), transforms: nodes.map(n => n.g.style.transform),
           points: lastPoints, trail: trailPoints, name: lastName, nameLive: lastNameCls === "circle-name is-live", shape: lastShapeCls,

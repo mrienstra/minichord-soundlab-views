@@ -151,7 +151,7 @@ function serve() {
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
-        ["pitch circle toggles and their defaults", r.circleToggles === "Trail=true Degrees=false Root up=false", r.circleToggles],
+        ["pitch circle toggles and their defaults", r.circleToggles === "Trail=true Degrees=false Root up=false Octaves=false", r.circleToggles],
         ["circle options open over the circle", r.circleOptsOverlay === true, r.circleOptsOverlay],
         ["Escape closes the circle options", r.circleOptsEscape === true, r.circleOptsEscape],
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],

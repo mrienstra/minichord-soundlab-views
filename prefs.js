@@ -35,6 +35,8 @@ window.Prefs = (function () {
     // the pitch circle labels its dots by degree from the chord's root, and/or turns to put the root at the top
     circleDegrees: { def: false, ok: v => typeof v === "boolean" },
     circleRootUp: { def: false,  ok: v => typeof v === "boolean" },
+    // the pitch circle shows the octaves each lit note sounds in, outside the circle
+    circleOctaves: { def: false, ok: v => typeof v === "boolean" },
     // the pitch circle leaves a fading outline of the last held chord
     circleTrail: { def: true,    ok: v => typeof v === "boolean" },
     // the pitch circle's order: a semitone per hour, or a fifth per hour

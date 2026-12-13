@@ -487,7 +487,8 @@
           optList.append(
             prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"),
             prefToggle("Degrees", "Name the notes by their degree from the chord's root (R, 3, 5, \u266d7) instead of by letter", "circleDegrees"),
-            prefToggle("Root up", "Turn the circle so the chord's root is at the top: every chord of one kind then points the same way", "circleRootUp"));
+            prefToggle("Root up", "Turn the circle so the chord's root is at the top: every chord of one kind then points the same way", "circleRootUp"),
+            prefToggle("Octaves", "Show the octaves each note is sounding in, outside the circle beside its dot (middle C is C4)", "circleOctaves"));
           opts.append(optsSum, optList);
           // a dropdown closes on a click anywhere else (Escape: the app-wide handler)
           document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
@@ -496,6 +497,7 @@
         circleView.setTrail(Prefs.get("circleTrail"));
         circleView.setDegrees(Prefs.get("circleDegrees"));
         circleView.setRootUp(Prefs.get("circleRootUp"));
+        circleView.setOctaves(Prefs.get("circleOctaves"));
         circleView.setOrder(Prefs.get("circleOrder"), true);
         syncReadoutViews();
       }
@@ -787,6 +789,7 @@
   Prefs.subscribe("circleTrail", v => { if (circleView) circleView.setTrail(v); });
   Prefs.subscribe("circleDegrees", v => { if (circleView) circleView.setDegrees(v); });
   Prefs.subscribe("circleRootUp", v => { if (circleView) circleView.setRootUp(v); });
+  Prefs.subscribe("circleOctaves", v => { if (circleView) circleView.setOctaves(v); });
   Prefs.subscribe("accentHue", applyBankAccent);
   // a knob can silently drive BPM/cycle/shuffle or a step (the dump then lies); note it, like the mirror does
   function updateRhythmPotNote() {

@@ -25,7 +25,9 @@
  * never by a passing one, gone once faded, none from the rhythm engine),
  * degrees (held from the readout's root through a strum, ♯5, ♭♭7, 9 and ♯11
  * where the chord says so) and root up (the short way round, labels upright,
- * no swing on release, turning with an order glide).
+ * no swing on release, turning with an order glide), and the octave numbers
+ * (F/C's "4 5" by C, by spelled letter, anchored outward, re-anchored when the
+ * face turns) with the root ring drawn under the shape.
  *
  * Not covered: the captures are all chord-port, key of C, 12-TET, sharp button.
  * Harp notes, flat keys and divided tunings are only in the unit checks, and
@@ -264,6 +266,32 @@ const fail = msg => { if (failures.length < 40) failures.push(msg); };
   advance(1000);
   r.setRootUp(false);
   if (mod(r._state().faceAngle) !== 0) fail(`turning root up off puts C back on top: ${r._state().faceAngle}`);
+
+  // octaves: F/C as C4 A4 C5 F5 shows "4 5" by C, "4" by A, "5" by F, anchored on the outer side
+  const o = PC.create();
+  [60, 69, 72, 77].forEach(n => o.noteOn("chord", n));
+  if (o._state().octaves.some(x => x)) fail("octaves stay hidden until asked for");
+  o.setOctaves(true);
+  const os = o._state();
+  if (os.octaves[0] !== "4 5" || os.octaves[9] !== "4" || os.octaves[5] !== "5" || os.octaves[2] !== "")
+    fail(`F/C's octaves: ${JSON.stringify(os.octaves)}`);
+  if (os.octAnchors[0] !== "middle" || os.octAnchors[9] !== "end" || os.octAnchors[5] !== "start")
+    fail(`octave lists anchor away from the circle: top ${os.octAnchors[0]}, left ${os.octAnchors[9]}, lower right ${os.octAnchors[5]}`);
+  o.setSpeller((role, midi) => (midi === 60 ? { letter: 6, alt: 1 } : null));   // C4 written as B#3
+  o.reflow();
+  if (o._state().octaves[0] !== "3 5") fail(`a B# sounding as C4 is in octave 3: ${o._state().octaves[0]}`);
+  o.setSpeller(null);
+  o.reflow();
+  o.noteOn("harp", 81);   // A5 on the harp: A's list gains a 5, in the harp's colour; its 4 stays the chord's
+  if (o._state().octaves[9] !== "4 5" || o._state().octRoles[9] !== "4c 5h") fail(`A with A4 chord, A5 harp: ${o._state().octRoles[9]}`);
+  o.noteOff("harp", 81);
+  o.setChord({ name: "F/C", rootPc: 5 });
+  if (!o._state().rootRings[5] || o._state().rootRings.filter(Boolean).length !== 1) fail("the root ring is on F, alone");
+  if (o._state().ringsUnderShape !== true) fail("the root rings are drawn under the chord's shape");
+  o.setRootUp(true);   // F to the top turns the face 150° back, which puts C on the left
+  if (o._state().octAnchors[0] !== "end") fail(`turned, C's octaves anchor to its new side: ${o._state().octAnchors[0]}`);
+  o.setOctaves(false);
+  if (o._state().octaves.some(x => x)) fail("turning octaves off clears them");
   c.clear();
   if (c._state().lit.some(x => / is-/.test(x)) || c._state().points !== "") fail("clear() leaves nothing lit");
 }

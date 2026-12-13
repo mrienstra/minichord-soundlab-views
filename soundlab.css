@@ -8,6 +8,9 @@
  * ========================================================================== */
 
 :root {
+  /* the harp's colour wherever a view tells harp notes from chord notes (the
+     staff, the pitch circle and its octave numbers): one place to change it */
+  --harp-note: #4ea8de;
   --bg: #1a1a18;
   --panel: #232320;
   --panel-2: #2a2a27;
@@ -2076,7 +2079,6 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
    of <use> elements that move, so a note event costs no layout beyond attribute
    writes. */
 .staff-panel {
-  --harp-note: #4ea8de;
   background: var(--panel);
   border: 0.5px solid var(--line);
   border-radius: var(--radius-sm);
@@ -2247,7 +2249,6 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
    rhythm engine's notes are the dimmer third colour, and the chord's root wears
    a second ring. Fill, dash and ring tell the roles apart without colour. */
 .circle-panel {
-  --harp-note: #4ea8de;
   position: relative;
   background: var(--panel);
   border: 0.5px solid var(--line);
@@ -2306,7 +2307,11 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 .circle-node.is-rhythm .circle-label { fill: var(--rhythm-note, #c08a52); }
 .circle-node.is-harp .circle-dot { stroke: var(--harp-note); stroke-width: 2.5; stroke-dasharray: 4 2.5; }
 .circle-node.is-harp:not(.is-chord, .is-rhythm) .circle-label { fill: var(--harp-note); font-weight: 700; }
-.circle-node.is-root .circle-root-ring { stroke: var(--text); }
+.circle-ringpos { transition: transform 0.45s ease-in-out; }
+.circle-ringpos.is-root .circle-root-ring { stroke: var(--text); }
+/* octave numbers, outside the circle by each lit dot (circle.js placeOct) */
+.circle-oct { fill: var(--text-dim); font-family: var(--font); font-size: 12px; font-weight: 600; transition: transform 0.45s ease-in-out; }
+.circle-oct .is-harp { fill: var(--harp-note); }   /* an octave only the harp is sounding */
 
 /* the readout's chord: dim once nothing is sounding, so it reads as "last played" */
 .circle-name { fill: var(--text-faint); font-family: var(--font); font-size: 26px; font-weight: 700; transition: opacity 0.15s; }
