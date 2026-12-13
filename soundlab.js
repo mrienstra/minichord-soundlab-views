@@ -208,6 +208,8 @@
   let playFocus = false;
   let focusBarEl = null;
   let focusSyncs = [];   // refreshers for the bar's toggles
+  let syncBarOrder = () => {};   // puts the bar's units in the saved order (once the bar is built)
+  let cancelBarDrag = () => {};  // drops a drag along the bar, unsaved
   const FOCUS_PARTS = ["readout", "pads", "rhythm"];
   function applyFocusHide() {
     const hide = Prefs.get("focusHide");
@@ -222,8 +224,8 @@
     const refocus = !opts || opts.refocus !== false;
     if (on && activeViewId !== "play") setActiveView("play");
     playFocus = on;
-    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); attachResizers(); }   // first in the column (render may have rebuilt it)
-    else Object.values(resizers).forEach(r => r.cancel());   // a drag in progress goes back, unsaved
+    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); attachResizers(); applyFocusOrder(); }   // first in the column (render may have rebuilt it)
+    else { Object.values(resizers).forEach(r => r.cancel()); cancelBarDrag(); }   // a drag in progress goes back, unsaved
     document.body.classList.toggle("play-focus", on);
     applyFocusHide();
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
@@ -249,24 +251,125 @@
       },
     });
     const showPref = key => ({ on: () => Prefs.get(key) !== "off", flip: () => Prefs.set(key, Prefs.get(key) === "off" ? "on" : "off") });
-    [
-      { label: "Chord name", part: hidePart("readout") },
-      { label: "Pads & harp", part: hidePart("pads") },
-      { label: "Notation", part: showPref("staffShow") },
-      { label: "Pitch circle", part: showPref("circleShow") },
-      { label: "History", part: showPref("stripShow") },
-      { label: "Rhythm", part: hidePart("rhythm") },
-    ].forEach(({ label, part }) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "seg-btn";
-      b.textContent = label;
-      b.addEventListener("click", part.flip);
-      const sync = () => { const on = part.on(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); };
-      focusSyncs.push(sync);
-      sync();
-      focusBarEl.appendChild(b);
+    // one unit per movable part: the chord name and the pads & harp are built together, so
+    // they move together
+    const UNITS = {
+      mirror: [{ label: "Chord name", part: hidePart("readout") }, { label: "Pads & harp", part: hidePart("pads") }],
+      staff: [{ label: "Notation", part: showPref("staffShow") }],
+      circle: [{ label: "Pitch circle", part: showPref("circleShow") }],
+      strip: [{ label: "History", part: showPref("stripShow") }],
+      rhythm: [{ label: "Rhythm", part: hidePart("rhythm") }],
+    };
+    const partsEl = document.createElement("span");
+    partsEl.className = "pfb-parts";
+    focusBarEl.appendChild(partsEl);
+    const unitEls = {};
+    Object.entries(UNITS).forEach(([key, btns]) => {
+      const unit = document.createElement("span");
+      unit.className = "pfb-unit";
+      unit.dataset.part = key;
+      btns.forEach(({ label, part }) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "seg-btn";
+        b.textContent = label;
+        b.title = `Show or hide ${btns.length > 1 ? "it" : "this part"}. Drag, or Alt+arrow keys, to move ${btns.length > 1 ? "the chord name and pads & harp" : "it"}`;
+        b.addEventListener("click", e => { if (barDrag.justMoved) { barDrag.justMoved = false; e.preventDefault(); return; } part.flip(); });
+        b.addEventListener("keydown", e => {
+          if (!e.altKey || e.ctrlKey || e.metaKey) return;
+          const by = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : 0;
+          if (!by) return;
+          e.preventDefault();
+          const order = Prefs.get("focusOrder").slice(), i = order.indexOf(key), j = i + by;
+          if (j < 0 || j >= order.length) return;
+          order.splice(i, 1);
+          order.splice(j, 0, key);
+          Prefs.set("focusOrder", order);
+          b.focus();   // the unit was moved, which can drop focus
+          announce(`${label} moved to place ${j + 1} of ${order.length}.`);
+        });
+        const sync = () => { const on = part.on(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); };
+        focusSyncs.push(sync);
+        sync();
+        unit.appendChild(b);
+      });
+      unitEls[key] = unit;
     });
+    // the units in the saved order (re-run when it changes)
+    // moving a unit can drop the focus from a button in it: put it back
+    const keepingFocus = fn => {
+      const had = document.activeElement;
+      fn();
+      if (had && partsEl.contains(had) && document.activeElement !== had) had.focus();
+    };
+    const domOrder = () => Array.from(partsEl.children).map(u => u.dataset.part);
+    syncBarOrder = () => {
+      const order = Prefs.get("focusOrder");
+      if (domOrder().join() === order.join()) return;   // re-appending would drop a press's click
+      keepingFocus(() => order.forEach(k => partsEl.appendChild(unitEls[k])));
+    };
+    syncBarOrder();
+
+    /* dragging a unit along the bar: past a few px a press is a drag, and the unit moves
+     * live to where the pointer is (the bar can wrap, so "before" is by line, then across).
+     * Letting go saves the order; a cancelled drag puts the saved order back. The click
+     * that ends a drag doesn't toggle the part. */
+    const barDrag = { unit: null, id: null, x: 0, y: 0, slop: 4, moving: false, justMoved: false };
+    // a press that moved nothing stays a click (it toggles); one that moved a unit saves the
+    // order (keep) or puts the saved one back, and the click it ends with is swallowed
+    const endBarDrag = keep => {
+      const { unit, moving } = barDrag;
+      if (!unit) return;
+      barDrag.unit = null;
+      unit.classList.remove("pfb-dragging");
+      if (!moving) return;
+      const order = domOrder();
+      if (order.join() === Prefs.get("focusOrder").join()) return;
+      barDrag.justMoved = true;
+      setTimeout(() => { barDrag.justMoved = false; }, 0);   // past the click this press makes, if it makes none
+      if (keep) {
+        const i = order.indexOf(unit.dataset.part);
+        Prefs.set("focusOrder", order);
+        announce(`${unit.querySelector("button").textContent} moved to place ${i + 1} of ${order.length}.`);
+      } else syncBarOrder();
+    };
+    cancelBarDrag = () => endBarDrag(false);
+    partsEl.addEventListener("pointerdown", e => {
+      const unit = e.button === 0 && !barDrag.unit && e.target.closest(".pfb-unit");   // one drag at a time
+      if (!unit) return;
+      // a finger jitters more than a mouse: a tap must stay a tap
+      Object.assign(barDrag, { unit, id: e.pointerId, x: e.clientX, y: e.clientY, slop: e.pointerType === "touch" ? 10 : 4, moving: false });
+      try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic event has no pointer to capture */ }
+    });
+    partsEl.addEventListener("pointermove", e => {
+      const unit = barDrag.unit;
+      if (!unit || e.pointerId !== barDrag.id) return;
+      if (e.isTrusted && e.buttons === 0) { endBarDrag(false); return; }   // the press ended out of sight
+      if (!barDrag.moving) {
+        if (Math.hypot(e.clientX - barDrag.x, e.clientY - barDrag.y) < barDrag.slop) return;
+        barDrag.moving = true;
+        unit.classList.add("pfb-dragging");
+      }
+      // the pointer held inside the bar's rows, so straying above or below them doesn't
+      // read as "before everything" or "after everything"
+      const pr = partsEl.getBoundingClientRect();
+      const y = Math.max(pr.top + 1, Math.min(pr.bottom - 1, e.clientY));
+      const others = Array.from(partsEl.children).filter(u => u !== unit);
+      const before = others.find(u => {
+        const r = u.getBoundingClientRect();
+        return y < r.top || (y <= r.bottom && e.clientX < r.left + r.width / 2);
+      }) || null;
+      if (unit.nextElementSibling === before) return;
+      // the others move round the dragged unit: moving it would drop its pointer capture
+      const at = before ? others.indexOf(before) : others.length;
+      keepingFocus(() => {
+        others.slice(0, at).forEach(u => partsEl.insertBefore(u, unit));
+        others.slice(at).forEach(u => partsEl.appendChild(u));
+      });
+    });
+    partsEl.addEventListener("pointerup", e => { if (e.pointerId === barDrag.id) endBarDrag(true); });
+    partsEl.addEventListener("pointercancel", e => { if (e.pointerId === barDrag.id) endBarDrag(false); });
+    partsEl.addEventListener("lostpointercapture", e => { if (barDrag.unit && barDrag.moving && e.pointerId === barDrag.id) endBarDrag(false); });
     if (document.fullscreenEnabled) {
       const fs = document.createElement("button");
       fs.type = "button";
@@ -289,6 +392,18 @@
     focusBarEl.appendChild(exit);
   }
   Prefs.subscribe("focusHide", applyFocusHide);
+
+  /* The parts' order, the player's (focusOrder, set from the bar). The focus view lays the
+   * parts out in one wrapping row (the staff and the circle lifted out of their own row),
+   * so a part sits beside the one before it when both fit; each one's place in that row is
+   * the --focus-order its element carries, read only by the focus view's CSS. */
+  function applyFocusOrder() {
+    const els = { mirror: deviceMap && deviceMap.el, staff: staffView && staffView.el, circle: circleView && circleView.el,
+      strip: stripView && stripView.el, rhythm: playRhythmWrap };
+    Prefs.get("focusOrder").forEach((k, i) => { if (els[k]) els[k].style.setProperty("--focus-order", String(i + 1)); });
+    syncBarOrder();
+  }
+  Prefs.subscribe("focusOrder", applyFocusOrder);
 
   /* Resizing, in the focus view only: a grip in each part's corner sets its width, snapped
    * to 16 px (resize.js). Sizes live in the focusSizes pref, one per part, and only the
@@ -584,6 +699,7 @@
     }
     buildPlayExtras();   // Play tab: rhythm grid under the keyboard + note settings on the right
     if (playFocus) attachResizers();   // a part render replaced gets its grip back
+    applyFocusOrder();
     buildAboutPanel();   // About view: one prose panel, shown by .layout.about
     renderDomainSwitch();
     setActiveDomain("overview");      // initialise Customize's internals (tabs, sections)

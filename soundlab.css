@@ -2187,11 +2187,29 @@ body.play-focus #middle-content .play-rhythm-side { display: none; }
 /* (html body… out-ranks html[data-text=…] .layout.devicemap, the text-size columns) */
 html body.play-focus .layout.devicemap { grid-template-columns: minmax(0, 1fr); max-width: none; }
 body.play-focus #middle { grid-column: 1; }
-/* the mirror sizes to its content rather than growing to fill the column (as
-   Play has it), so the parts below it keep their room and hiding the pads
-   leaves no gap */
-/* (.layout.devicemap in the selector to out-rank Play's own flex: 1 for the mirror) */
-body.play-focus .layout.devicemap #middle-content > .devicemap-root { flex: 0 0 auto; }
+/* the parts in one wrapping row, in the player's order (--focus-order, from the bar):
+   a part sits beside the one before it when both fit, and is a row of its own when
+   not. The staff and the circle are lifted out of their own row into this one. The
+   bar comes first, then the notices; an empty full-width item (::before) ends the
+   bar's line. Unsized, the mirror, the history and the rhythm take a whole row, and
+   the staff and the circle keep their shares. (.layout.devicemap in the selectors to
+   out-rank Play's own column rules, and its flex: 1 for the mirror.) */
+body.play-focus .layout.devicemap #middle-content {
+  display: flex; flex-flow: row wrap; place-content: flex-start center; align-items: flex-start;
+  gap: 0.5rem;
+  /* Tab follows the order on screen, where supported (the staff and the circle, both in
+     .play-views, keep to each other: another part placed between them is visited after) */
+  reading-flow: flex-visual;
+}
+body.play-focus .layout.devicemap #middle-content::before { content: ""; flex: 0 0 100%; height: 0; order: -1; }
+body.play-focus .layout.devicemap #middle-content > * { flex: 0 0 100%; min-width: 0; order: var(--focus-order, -1); }
+/* (the bar's negative margin takes back the gap the empty line adds; the parts' own top
+   margins, which space them in Play's column, would add to the row gap here) */
+body.play-focus .layout.devicemap #middle-content > .play-focus-bar { order: -2; flex: 0 0 auto; margin-bottom: -0.5rem; }
+body.play-focus .layout.devicemap #middle-content > .chord-strip,
+body.play-focus .layout.devicemap #middle-content > .play-rhythm-wrap { margin-top: 0; }
+body.play-focus .layout.devicemap #middle-content > .play-views { display: contents; }
+body.play-focus .layout.devicemap #middle-content .play-views > * { order: var(--focus-order, 0); }
 body.play-focus.focus-no-readout #middle-content .dm-ro-wrap,
 body.play-focus.focus-no-pads #middle-content .dm-sharp-row,
 body.play-focus.focus-no-pads #middle-content .dm-grid,
@@ -2224,12 +2242,9 @@ body.play-focus #middle-content .devicemap-root,
 body.play-focus #middle-content .staff-panel,
 body.play-focus #middle-content .chord-strip,
 body.play-focus #middle-content .play-rhythm-wrap { position: relative; }
-body.play-focus #middle-content .rs-sized { width: var(--rs-w); max-width: 100%; flex: 0 0 auto; }
-/* centred with auto margins, not align-self, so it holds in the narrow layout's block flow too */
-body.play-focus #middle-content > .rs-sized { margin-inline: auto; }
-/* sized side by side, a short part would be stretched to a tall one's height, its grip
-   left far below its content: each keeps its own height */
-body.play-focus .play-views { align-items: flex-start; }
+/* (.layout.devicemap and the parent in the selectors to out-rank the row's own rules above) */
+body.play-focus .layout.devicemap #middle-content > .rs-sized,
+body.play-focus .layout.devicemap #middle-content .play-views > .rs-sized { width: var(--rs-w); max-width: 100%; flex: 0 0 auto; }
 body.play-focus #middle-content .rs-sized .staff-svg,
 body.play-focus #middle-content .rs-sized .circle-svg { max-height: none; }
 
@@ -2251,6 +2266,13 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
 .play-focus-bar .pfb-label { font-size: 0.68rem; color: var(--text-dim); margin: 0 2px; }
 .play-focus-bar .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
 .play-focus-bar .mini-btn { min-height: 24px; }
+/* the parts' toggles, in their order on the page, each unit draggable along the bar (the
+   chord name and the pads & harp are one unit, drawn joined) */
+.play-focus-bar .pfb-parts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.play-focus-bar .pfb-unit { display: inline-flex; gap: 1px; border-radius: var(--radius-sm); }
+.play-focus-bar .pfb-unit .seg-btn { touch-action: none; }
+.play-focus-bar .pfb-unit.pfb-dragging { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.play-focus-bar .pfb-unit.pfb-dragging .seg-btn { cursor: grabbing; }
 
 /* ---- chord history strip (chordstrip.js) ----------------------------------
    The last eight chords, newest on the right, each with its roman numeral and

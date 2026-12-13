@@ -123,6 +123,35 @@ f.onload = () => setTimeout(() => {
       const named3 = gripName();
       out.focusMirrorLabel = named1 === "Width of the chord name" && gone && named2 === "Width of the pads and harp"
         && named3 === "Width of the chord name, pads and harp" ? true : JSON.stringify({ named1, gone, named2, named3 });
+      // reordering from the bar: drag History before the first unit, then Alt+→ moves it back one
+      try {
+        const histBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "History");
+        const first = d.querySelector(".play-focus-bar .pfb-unit").getBoundingClientRect(), hb = histBtn.getBoundingClientRect();
+        const showBefore = w.Prefs.get("stripShow");
+        const pe = (type, x, y) => histBtn.dispatchEvent(new w.PointerEvent(type, { pointerId: 9, button: 0, clientX: x, clientY: y, bubbles: true }));
+        pe("pointerdown", hb.left + 5, hb.top + 5);
+        pe("pointermove", first.left + 2, first.top + 5);
+        pe("pointerup", first.left + 2, first.top + 5);
+        histBtn.click();   // the click a drag ends with: no toggle
+        const dragged = w.Prefs.get("focusOrder").join(" "), toggled = w.Prefs.get("stripShow") !== showBefore;
+        const strip = d.querySelector("#middle-content > .chord-strip"), mirror = d.querySelector("#middle-content > .devicemap-root");
+        const above = strip.getBoundingClientRect().top < mirror.getBoundingClientRect().top;
+        histBtn.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+        const keyed = w.Prefs.get("focusOrder").join(" ");
+        const barOrder = Array.from(d.querySelectorAll(".play-focus-bar .pfb-unit")).map(u => u.dataset.part).join(" ");
+        w.Prefs.set("focusOrder", ["mirror", "staff", "circle", "strip", "rhythm"]);   // leave the saved pref as found
+        // a press that wanders a few px but moves nothing is still a click: it toggles
+        const nb = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Notation"), nr = nb.getBoundingClientRect();
+        const staffBefore = w.Prefs.get("staffShow");
+        const pn = (type, x) => nb.dispatchEvent(new w.PointerEvent(type, { pointerId: 10, button: 0, clientX: x, clientY: nr.top + 5, bubbles: true }));
+        pn("pointerdown", nr.left + 5); pn("pointermove", nr.left + 11); pn("pointerup", nr.left + 11);
+        nb.click();
+        const wanderToggles = w.Prefs.get("staffShow") !== staffBefore && w.Prefs.get("focusOrder").join(" ") === "mirror staff circle strip rhythm";
+        if (w.Prefs.get("staffShow") !== staffBefore) nb.click();   // put it back
+        out.focusReorder = dragged === "strip mirror staff circle rhythm" && !toggled && above
+          && keyed === "mirror strip staff circle rhythm" && barOrder === keyed && wanderToggles
+          ? true : JSON.stringify({ dragged, toggled, above, keyed, barOrder, wanderToggles });
+      } catch (err) { out.focusReorder = "threw: " + err.message; }
       const term = d.querySelector("#middle-content [data-term]");   // a glossary popover open: Escape closes it, not focus
       if (term) {
         term.click();
@@ -205,6 +234,7 @@ function serve() {
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["the mirror's grip names what it shows; empty, it hides", r.focusMirrorLabel === true, r.focusMirrorLabel],
+        ["focus parts reorder by dragging in the bar, and with Alt+arrows", r.focusReorder === true, r.focusReorder],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
         ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
         ["focus: a click doesn't resize; a drag grows the face in 16 px steps", r.focusResize === true, r.focusResize],

@@ -41,6 +41,9 @@ window.Prefs = (function () {
     circleTrail: { def: true,    ok: v => typeof v === "boolean" },
     // widths the player has given the focus view's parts, by part (mirror, staff, circle, strip, rhythm)
     focusSizes: { def: {},       ok: v => !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every(n => Number.isFinite(n) && n > 0) },
+    // the order of the focus view's parts, each one once
+    focusOrder: { def: ["mirror", "staff", "circle", "strip", "rhythm"],
+      ok: v => Array.isArray(v) && v.length === 5 && ["mirror", "staff", "circle", "strip", "rhythm"].every(k => v.includes(k)) },
     // the pitch circle's order: a semitone per hour, or a fifth per hour
     circleOrder: { def: "chromatic", ok: v => v === "chromatic" || v === "fifths" || v === "both" },
     // names the player has given their own banks. The device has no room for

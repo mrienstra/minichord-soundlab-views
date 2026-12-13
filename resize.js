@@ -96,13 +96,21 @@
       const w0 = el.classList.contains("rs-sized") ? r0.width : r0.width * drawnShare(el);
       // try the width at w0 and a little off it (narrower when there's no room to grow), and see
       // where the corner goes; then put back what was there until the drag decides
-      const probe = w0 + 64 <= maxOf() ? 64 : -64;
+      // A probe that sends the element to another line (a wrapping row) says nothing about
+      // how its corner moves: try the other way, and failing both, assume it moves straight
+      // across
       apply(Math.round(w0));
       const ra = el.getBoundingClientRect();
-      apply(Math.round(w0) + probe);
-      const rb = el.getBoundingClientRect();
+      let kx = 1, ky = 0;
+      for (const probe of w0 + 64 <= maxOf() ? [64, -64] : [-64, 64]) {
+        if (w0 + probe < min || w0 + probe > maxOf()) continue;
+        apply(Math.round(w0) + probe);
+        const rb = el.getBoundingClientRect();
+        if (Math.abs(rb.top - ra.top) > 1) continue;
+        kx = (rb.right - ra.right) / probe; ky = (rb.bottom - ra.bottom) / probe;
+        break;
+      }
       apply(saved());
-      const kx = (rb.right - ra.right) / probe, ky = (rb.bottom - ra.bottom) / probe;
       return {
         w0,
         kx: Number.isFinite(kx) && Math.abs(kx) > 0.05 ? kx : 1,
