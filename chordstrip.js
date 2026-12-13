@@ -15,6 +15,12 @@
  * diminished chords add a tone outside the scale (iii6, vi6, vii°7 read
  * outside); a slash bass outside the key doesn't change the chord's function.
  *
+ * It shows as many of the newest chords as its width holds at about CHIP_TARGET each,
+ * in equal slots that fill it (none wider than CHIP_MAX or, but for a lone chip, narrower
+ * than CHIP_MIN): more as it widens, fewer as it narrows, and it never scrolls. It
+ * remembers up to KEEP, so widening it brings older chords back.
+ * Unlaid-out (hidden, or the headless harness), it holds SLOTS.
+ *
  * A re-reading of the same root within REREAD_MS (a fourth voice landing, a
  * slash added) replaces the newest entry instead of adding one; the same root
  * played again later (C, then C minor) is a new entry.
@@ -22,7 +28,9 @@
 (function (window) {
   "use strict";
 
-  const SLOTS = 8;
+  const SLOTS = 8;          // the chords shown when there is no width to go by
+  const KEEP = 48;          // the chords remembered, for a strip as wide as a wide screen
+  const CHIP_MIN = 3.4, CHIP_TARGET = 4.4, CHIP_MAX = 6;   // a chip's width, rem
   const REREAD_MS = 400;   // how soon after a reading the same root is a refinement of it
   // A chord is in the key when every one of its tones (staff.js's TONES, per twelve-note
   // type) is in the key's major scale.
@@ -50,7 +58,6 @@
     const list = document.createElement("ol");
     list.className = "cs-list";
     list.setAttribute("aria-label", "Recent chords, oldest first");
-    list.setAttribute("tabindex", "0");   // it scrolls sideways when narrow: reachable from the keyboard
     root.appendChild(list);
 
     const empty = document.createElement("p");
@@ -68,9 +75,41 @@
     let lastAt = 0;       // when the newest entry was last read
     const entries = [];   // { name, rootPc, type, bassPc }, the pitch classes as fingered in the key
 
+    // how many chips the list's width holds (CSS sizes them from --cs-n, so they fill it
+    // exactly); true when that changed
+    let shown = SLOTS;
+    function fit() {
+      if (!(list.clientWidth > 0) || typeof getComputedStyle !== "function") return false;
+      const cs = getComputedStyle(list);
+      const w = list.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+      if (!(w > 0)) return false;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const gap = parseFloat(cs.columnGap) || 0;
+      const fits = cw => (w + gap) / (cw * rem + gap);
+      const n = Math.max(1, Math.min(KEEP, Math.floor(fits(CHIP_MIN)),
+        Math.max(Math.floor(fits(CHIP_TARGET)), Math.ceil(fits(CHIP_MAX)))));
+      const changed = n !== shown || !list.classList.contains("is-fit");
+      shown = n;
+      list.style.setProperty("--cs-n", String(n));
+      list.classList.add("is-fit");
+      return changed;
+    }
+    // re-fit on the next frame, not in the observer's callback: a re-render can change the
+    // list's height (a chip with a wrapped numeral), which inside it would be a loop
+    let refitQueued = false;
+    function refit() {
+      if (refitQueued) return;
+      refitQueued = true;
+      requestAnimationFrame(() => { refitQueued = false; if (fit()) render(); });
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(refit).observe(list);
+
     function render() {
       list.textContent = "";
-      entries.forEach((c, i) => {
+      fit();
+      const from = entries.length - Math.min(shown, entries.length);
+      entries.slice(from).forEach((c, j) => {
+        const i = from + j;
         const fn = functionOf(c.rootPc, c.type, key);
         const li = document.createElement("li");
         li.className = "cs-chip fn-" + fn + (i === entries.length - 1 ? " is-current" : "");
@@ -87,8 +126,6 @@
         list.appendChild(li);
       });
       empty.hidden = entries.length > 0;
-      // newest on the right: when the eight don't fit, keep the newest in view
-      list.scrollLeft = list.scrollWidth || 0;
     }
     render();
 
@@ -114,7 +151,7 @@
         } else {
           lastAt = now;
           entries.push(entry);
-          if (entries.length > SLOTS) entries.shift();
+          if (entries.length > KEEP) entries.shift();
         }
         render();
       },
@@ -125,12 +162,14 @@
         render();
       },
       clear() { entries.length = 0; render(); },
-      // for the harness
+      // the root font size changed (the text size setting) with no change of width
+      refit,
+      // for the harness: the chords shown
       _state() {
-        return entries.map(c => ({ name: c.name, roman: romanOf(c, key), fn: functionOf(c.rootPc, c.type, key) }));
+        return entries.slice(-shown).map(c => ({ name: c.name, roman: romanOf(c, key), fn: functionOf(c.rootPc, c.type, key) }));
       },
     };
   }
 
-  window.ChordStrip = { create, _internals: { functionOf, SLOTS, REREAD_MS } };
+  window.ChordStrip = { create, _internals: { functionOf, SLOTS, KEEP, REREAD_MS } };
 })(window);

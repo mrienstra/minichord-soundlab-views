@@ -181,7 +181,35 @@ f.onload = () => setTimeout(() => {
       out.staffRoman = (d.querySelector(".staff-analysis") || {}).textContent || "";
       out.stripChips = d.querySelectorAll(".chord-strip .cs-chip").length;
       d7.forEach(n => ctl.onNoteEvent("chord", "off", n, 0, 1));
-      document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
+      // back on Play, the history sizes its chips to its width once it's laid out
+      d.querySelector('#view-switch .view-btn[data-view="play"]').click();
+      setTimeout(() => {
+        // strips of their own, 485 px wide (Play's at 1440) and 900, given more chords than fit:
+        // each shows the newest that fit, about 4.4 rem each, the last one inside the list.
+        // (A strip refits on resize from a ResizeObserver, which this virtual-time run never
+        // fires: each strip is measured as built.)
+        const stripAt = px => {
+          const host = d.createElement("div");
+          host.style.width = px + "px";
+          d.getElementById("middle-content").appendChild(host);
+          const cs = w.ChordStrip.create();
+          host.appendChild(cs.el);
+          let t = 0;
+          const realNow = w.Date.now;
+          w.Date.now = () => (t += 1000);   // a second apart: each one a new entry
+          for (let i = 0; i < 20; i++) cs.push({ name: "C" + i, rootPc: (i * 7) % 12, type: i % 2 ? "minor" : "seventh", bassPc: null, keyShift: 0 });
+          w.Date.now = realNow;
+          const l = cs.el.querySelector(".cs-list"), chips = l.querySelectorAll(".cs-chip"), last = chips[chips.length - 1];
+          const m = { n: chips.length, newest: !!last && last.textContent.includes("C19"),
+            inside: !!last && last.getBoundingClientRect().right <= l.getBoundingClientRect().right + 0.01, scroll: l.scrollWidth - l.clientWidth };
+          host.remove();
+          return m;
+        };
+        const narrow = stripAt(485), wide = stripAt(900);
+        out.stripFits = narrow.n >= 5 && narrow.n < 20 && narrow.newest && narrow.inside && narrow.scroll <= 0
+          && wide.n > narrow.n && wide.newest && wide.inside && wide.scroll <= 0 ? true : JSON.stringify({ narrow, wide });
+        document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
+      }, 150);
     }, 300);
   } catch (e) {
     document.getElementById("out").textContent = "RESULT " + JSON.stringify({ fatal: String(e) });
@@ -222,6 +250,7 @@ function serve() {
         ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
         ["the staff shows the chord's roman numeral", r.staffRoman !== "", JSON.stringify(r.staffRoman)],
         ["the chord history gets the chord", r.stripChips === 1, r.stripChips],
+        ["the chord history shows the newest chords that fit, unscrolled, more when wider", r.stripFits === true, r.stripFits],
         ["the focus bar has a History toggle", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 3, r.circleOrderBtns],

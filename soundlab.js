@@ -3317,6 +3317,7 @@
   }
   applyTextScale(Prefs.get("textScale"));
   Prefs.subscribe("textScale", applyTextScale);
+  Prefs.subscribe("textScale", () => { if (stripView) stripView.refit(); });   // its chips are sized in rem
 
   function applyContrast(v) {
     if (v === "high") document.documentElement.setAttribute("data-contrast", "high");
