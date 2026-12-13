@@ -206,7 +206,9 @@
    * wherever it is flipped); the other three are focus-only (focusHide). Being
    * in focus is not saved: every visit starts in the full Play view. */
   let playFocus = false;
-  let focusBarEl = null;
+  let focusBarEl = null;   // the focus view's menu (a <details>), the bar inside it
+  const MENU_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  const GEAR_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6.9 1h2.2l.35 1.8 1.1.46 1.52-1.03 1.56 1.56-1.03 1.52.46 1.1L15 6.9v2.2l-1.8.35-.46 1.1 1.03 1.52-1.56 1.56-1.52-1.03-1.1.46L9.1 15H6.9l-.35-1.8-1.1-.46-1.52 1.03-1.56-1.56 1.03-1.52-.46-1.1L1 9.1V6.9l1.8-.35.46-1.1-1.03-1.52 1.56-1.56 1.52 1.03 1.1-.46zM8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z"/></svg>';
   let focusSyncs = [];   // refreshers for the bar's toggles
   let syncBarOrder = () => {};   // puts the bar's units in the saved order (once the bar is built)
   let cancelBarDrag = () => {};  // drops a drag along the bar, unsaved
@@ -224,25 +226,41 @@
     const refocus = !opts || opts.refocus !== false;
     if (on && activeViewId !== "play") setActiveView("play");
     playFocus = on;
-    if (on) { buildFocusBar(); middleRoot.prepend(focusBarEl); attachResizers(); applyFocusOrder(); }   // first in the column (render may have rebuilt it)
+    // the menu goes first in the middle panel, outside the parts' row: inside it, the row's
+    // reading-flow would leave the menu out of the Tab order
+    if (on) { buildFocusBar(); middleRoot.parentElement.prepend(focusBarEl); attachResizers(); applyFocusOrder(); }
     else { Object.values(resizers).forEach(r => r.cancel()); cancelBarDrag(); }   // a drag in progress goes back, unsaved
     document.body.classList.toggle("play-focus", on);
     applyFocusHide();
     if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
-    if (refocus && on && focusBarEl) { const first = focusBarEl.querySelector("button"); if (first) first.focus(); }
+    if (!on && focusBarEl) focusBarEl.open = false;
+    if (refocus && on && focusBarEl) focusBarEl.querySelector("summary").focus();
     else if (refocus && !on) { const b = document.querySelector(".focus-btn"); if (b) b.focus(); }
     announce(on ? "Focus view. Escape to leave." : "Full Play view.");
   }
   function buildFocusBar() {
     if (focusBarEl) return;
-    focusBarEl = document.createElement("div");
-    focusBarEl.className = "play-focus-bar";
-    focusBarEl.setAttribute("role", "group");
-    focusBarEl.setAttribute("aria-label", "Focus view: choose what to show");
+    // a menu button in the top-left corner, the bar dropping down from it
+    focusBarEl = document.createElement("details");
+    focusBarEl.className = "play-focus-menu";
+    const sum = document.createElement("summary");
+    sum.className = "pfm-btn";
+    sum.setAttribute("aria-label", "Focus view menu");
+    sum.title = "Focus view: what to show, and in what order";
+    sum.innerHTML = MENU_ICON;
+    const bar = document.createElement("div");
+    bar.className = "play-focus-bar";
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "Focus view: choose what to show");
+    focusBarEl.append(sum, bar);
+    // a dropdown closes on a click anywhere else (Escape: the app-wide handler); closing it
+    // drops a drag along it, unsaved
+    document.addEventListener("click", e => { if (focusBarEl.open && !focusBarEl.contains(e.target)) focusBarEl.open = false; });
+    focusBarEl.addEventListener("toggle", () => { if (!focusBarEl.open) cancelBarDrag(); });
     const lab = document.createElement("span");
     lab.className = "pfb-label";
     lab.textContent = "Show";
-    focusBarEl.appendChild(lab);
+    bar.appendChild(lab);
     const hidePart = id => ({
       on: () => !Prefs.get("focusHide").includes(id),
       flip: () => {
@@ -262,12 +280,17 @@
     };
     const partsEl = document.createElement("span");
     partsEl.className = "pfb-parts";
-    focusBarEl.appendChild(partsEl);
+    bar.appendChild(partsEl);
     const unitEls = {};
     Object.entries(UNITS).forEach(([key, btns]) => {
       const unit = document.createElement("span");
       unit.className = "pfb-unit";
       unit.dataset.part = key;
+      const grip = document.createElement("span");
+      grip.className = "pfb-grip";
+      grip.setAttribute("aria-hidden", "true");   // the buttons carry the keyboard way (Alt+arrows)
+      grip.textContent = "\u2807";
+      unit.appendChild(grip);
       btns.forEach(({ label, part }) => {
         const b = document.createElement("button");
         b.type = "button";
@@ -310,8 +333,8 @@
     };
     syncBarOrder();
 
-    /* dragging a unit along the bar: past a few px a press is a drag, and the unit moves
-     * live to where the pointer is (the bar can wrap, so "before" is by line, then across).
+    /* dragging a unit up or down the list: past a few px a press is a drag, and the unit moves
+     * live to where the pointer is.
      * Letting go saves the order; a cancelled drag puts the saved order back. The click
      * that ends a drag doesn't toggle the part. */
     const barDrag = { unit: null, id: null, x: 0, y: 0, slop: 4, moving: false, justMoved: false };
@@ -327,7 +350,7 @@
       if (order.join() === Prefs.get("focusOrder").join()) return;
       barDrag.justMoved = true;
       setTimeout(() => { barDrag.justMoved = false; }, 0);   // past the click this press makes, if it makes none
-      if (keep) {
+      if (keep && focusBarEl.open) {   // (the menu closed mid-drag, by Escape say: dropped)
         const i = order.indexOf(unit.dataset.part);
         Prefs.set("focusOrder", order);
         announce(`${unit.querySelector("button").textContent} moved to place ${i + 1} of ${order.length}.`);
@@ -350,15 +373,11 @@
         barDrag.moving = true;
         unit.classList.add("pfb-dragging");
       }
-      // the pointer held inside the bar's rows, so straying above or below them doesn't
-      // read as "before everything" or "after everything"
+      // the pointer read as inside the list (past its ends, a unit goes first or last)
       const pr = partsEl.getBoundingClientRect();
       const y = Math.max(pr.top + 1, Math.min(pr.bottom - 1, e.clientY));
       const others = Array.from(partsEl.children).filter(u => u !== unit);
-      const before = others.find(u => {
-        const r = u.getBoundingClientRect();
-        return y < r.top || (y <= r.bottom && e.clientX < r.left + r.width / 2);
-      }) || null;
+      const before = others.find(u => { const r = u.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
       if (unit.nextElementSibling === before) return;
       // the others move round the dragged unit: moving it would drop its pointer capture
       const at = before ? others.indexOf(before) : others.length;
@@ -370,6 +389,8 @@
     partsEl.addEventListener("pointerup", e => { if (e.pointerId === barDrag.id) endBarDrag(true); });
     partsEl.addEventListener("pointercancel", e => { if (e.pointerId === barDrag.id) endBarDrag(false); });
     partsEl.addEventListener("lostpointercapture", e => { if (barDrag.unit && barDrag.moving && e.pointerId === barDrag.id) endBarDrag(false); });
+    const foot = document.createElement("div");
+    foot.className = "pfb-foot";
     if (document.fullscreenEnabled) {
       const fs = document.createElement("button");
       fs.type = "button";
@@ -381,7 +402,7 @@
       });
       document.addEventListener("fullscreenchange", syncFs);
       syncFs();
-      focusBarEl.appendChild(fs);
+      foot.appendChild(fs);
     }
     const exit = document.createElement("button");
     exit.type = "button";
@@ -389,7 +410,8 @@
     exit.textContent = "Exit";
     exit.title = "Back to the full Play view (Esc)";
     exit.addEventListener("click", () => setPlayFocus(false));
-    focusBarEl.appendChild(exit);
+    foot.appendChild(exit);
+    bar.appendChild(foot);
   }
   Prefs.subscribe("focusHide", applyFocusHide);
 
@@ -659,15 +681,17 @@
           orderSeg.el.setAttribute("aria-label", "Pitch circle order");
           orderSeg.set(Prefs.get("circleOrder"));
           Prefs.subscribe("circleOrder", v => orderSeg.set(v));
-          // the on/off options behind a disclosure, so a narrow panel keeps one row of controls
+          // all of it behind one small button in the panel's corner, which the round face leaves
+          // empty, opening as a dropdown: the circle keeps the room
           const opts = document.createElement("details");
           opts.className = "circle-opts";
           const optsSum = document.createElement("summary");
-          optsSum.className = "seg-btn";
-          optsSum.textContent = "Options";
+          optsSum.className = "seg-btn circle-opts-btn";
+          optsSum.title = "Pitch circle settings";   // its name too: the summary has no text
+          optsSum.innerHTML = GEAR_ICON;
           const optList = document.createElement("div");
           optList.className = "circle-opt-list";
-          optList.append(
+          optList.append(orderSeg.el,
             prefToggle("Trail", "Leave a fading outline of the last chord when the next one is played", "circleTrail"),
             prefToggle("Degrees", "Name the notes by their degree from the chord's root (R, 3, 5, \u266d7) instead of by letter", "circleDegrees"),
             prefToggle("Root up", "Turn the circle so the chord's root is at the top: every chord of one kind then points the same way", "circleRootUp"),
@@ -675,7 +699,15 @@
           opts.append(optsSum, optList);
           // a dropdown closes on a click anywhere else (Escape: the app-wide handler)
           document.addEventListener("click", e => { if (opts.open && !opts.contains(e.target)) opts.open = false; });
-          circleView.controls.append(orderSeg.el, opts);
+          // the dropdown hangs left from the gear; a small circle at the left of the focus
+          // view's row has no room for that, so there it hangs right
+          opts.addEventListener("toggle", () => {
+            optList.classList.remove("hang-right");
+            if (!opts.open) return;
+            const clip = middleRoot.getBoundingClientRect().left;
+            if (optList.getBoundingClientRect().left < Math.max(0, clip) + 4) optList.classList.add("hang-right");
+          });
+          circleView.controls.append(opts);
         }
         eachCircle(cv => {
           cv.setTrail(Prefs.get("circleTrail"));
@@ -7431,7 +7463,7 @@
     const gloss = document.getElementById("gloss-pop");
     escapeHadPopup = !!openCardSelect || [presetsPanel, colorFieldEl, prefsPopupEl, a11yPopupEl, hkPopupEl, paramPopEl,
       savePopupEl, pastePopupEl, hkSheetEl, trigSheetEl, bankSheetEl, gloss].some(el => el && el.classList.contains("open"))
-      || !!document.querySelector(".circle-opts[open]");
+      || !!document.querySelector(".circle-opts[open], .play-focus-menu[open]");
   }, true);
 
   // close the preset dropdown / color popup / save popup on outside-click or Escape
@@ -7468,7 +7500,7 @@
     if (a11yPopupEl && a11yPopupEl.classList.contains("open")) refocus = a11yBtn;
     if (hkPopupEl && hkPopupEl.classList.contains("open")) refocus = hkBtn;
     if (paramPopEl && paramPopEl.classList.contains("open") && paramPopAnchor) refocus = paramPopAnchor;
-    document.querySelectorAll(".circle-opts[open]").forEach(o => { o.open = false; refocus = refocus || o.querySelector("summary"); });
+    document.querySelectorAll(".circle-opts[open], .play-focus-menu[open]").forEach(o => { o.open = false; refocus = refocus || o.querySelector("summary"); });
     setPresetOpen(false); closeColorPopup(); closeOpenCardSelect(); closeSavePopup(); closePastePopup(); closePrefsPopup(); closeA11yPopup(); closeHkPopup(); closeParamPop(); closeHkSheet(); closeTrigSheet();
     if (refocus && refocus.focus) refocus.focus();
   });

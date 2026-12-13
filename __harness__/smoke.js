@@ -59,7 +59,7 @@ f.onload = () => setTimeout(() => {
     out.circleDots = d.querySelectorAll(".play-views > .circle-panel > .circle-facebox .circle-node").length;   // 12 pitch classes
     out.circleShown = (d.querySelector(".circle-panel") || {}).offsetWidth > 0;
     const orderBtns = Array.from(d.querySelectorAll(".circle-controls .seg .seg-btn"));   // the order group, not the toggles beside it
-    const toggles = Array.from(d.querySelectorAll(".circle-controls .circle-opt-list .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
+    const toggles = Array.from(d.querySelectorAll(".circle-controls .circle-opt-list > .seg-btn")).map(b => b.textContent + "=" + b.getAttribute("aria-pressed")).join(" ");
     out.circleToggles = toggles;   // Trail on; Degrees and Root up off, by default
     // the options open as a dropdown over the circle (no room taken from it) and Escape closes them
     const opts = d.querySelector(".circle-opts"), csvg = d.querySelector(".circle-svg");
@@ -69,6 +69,10 @@ f.onload = () => setTimeout(() => {
     d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     out.circleOptsEscape = !opts.open;
     out.circleOrderBtns = orderBtns.length;
+    // closed, the settings are one small gear in the panel's corner, taking no row of their own
+    const ctl0 = d.querySelector(".play-views > .circle-panel > .circle-controls"), ctlBox = ctl0.getBoundingClientRect();
+    out.circleGear = getComputedStyle(ctl0).position === "absolute" && ctlBox.height <= 32 && ctlBox.width <= 32
+      && !!ctl0.querySelector("summary[title]") ? true : JSON.stringify({ pos: getComputedStyle(ctl0).position, w: ctlBox.width, h: ctlBox.height });
     const gNode = () => (d.querySelectorAll(".circle-node")[7] || { style: {} }).style.transform;   // G
     const gBefore = gNode();
     (orderBtns.find(b => b.textContent === "Fifths") || { click() {} }).click();
@@ -89,7 +93,15 @@ f.onload = () => setTimeout(() => {
     try {
       d.querySelector(".focus-btn").click();
       out.focusHistoryToggle = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).some(b => b.textContent === "History");
-      out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".play-focus-bar") && shown(".dm-grid") && shown(".circle-panel");
+      out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".pfm-btn") && shown(".dm-grid") && shown(".circle-panel");
+      // the bar is a dropdown from a menu button, closed on entry
+      const fmenu = d.querySelector(".play-focus-menu");
+      const menuClosed = !fmenu.open;
+      fmenu.querySelector("summary").click();
+      // (outside the parts' row, whose reading-flow would leave it out of the Tab order)
+      out.focusMenu = menuClosed && fmenu.open && d.querySelector(".play-focus-bar").offsetHeight > 0 && getComputedStyle(fmenu).position === "fixed"
+        && !d.getElementById("middle-content").contains(fmenu)
+        ? true : JSON.stringify({ menuClosed, open: fmenu.open, pos: getComputedStyle(fmenu).position });
       // resizing, focus only: drag the circle's grip, then step it with a key
       const cp = d.querySelector(".play-views > .circle-panel"), grip = cp && cp.querySelector(":scope > .rs-handle");
       if (grip) {
@@ -152,14 +164,18 @@ f.onload = () => setTimeout(() => {
           && keyed === "mirror strip staff circle rhythm" && barOrder === keyed && wanderToggles
           ? true : JSON.stringify({ dragged, toggled, above, keyed, barOrder, wanderToggles });
       } catch (err) { out.focusReorder = "threw: " + err.message; }
+      // with the menu open, Escape closes it and stays in focus
+      d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      out.focusMenuEscape = !d.querySelector(".play-focus-menu").open && d.body.classList.contains("play-focus");
       const term = d.querySelector("#middle-content [data-term]");   // a glossary popover open: Escape closes it, not focus
       if (term) {
         term.click();
         d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        out.focusKeptForGloss = shown(".play-focus-bar");
+        out.focusKeptForGloss = shown(".pfm-btn");
       } else out.focusKeptForGloss = "no glossary term in the Play column";
       d.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      out.focusOut = shown(".topbar") && shown("#left") && !shown(".play-focus-bar") && shown(".dm-grid");
+      out.focusOut = shown(".topbar") && shown("#left") && !shown(".pfm-btn") && shown(".dm-grid")
+        && d.activeElement === d.querySelector(".focus-btn") ? true : JSON.stringify({ active: d.activeElement && d.activeElement.className });
       // out of focus, a focus size doesn't apply and the grips are gone; then put it back
       if (grip) {
         const cpw = cp.getBoundingClientRect().width;
@@ -259,13 +275,16 @@ function serve() {
         ["Chromatic hides the second circle again", r.circleBothOff === true, r.circleBothOff],
         ["pitch circle toggles and their defaults", r.circleToggles === "Trail=true Degrees=false Root up=false Octaves=false", r.circleToggles],
         ["circle options open over the circle", r.circleOptsOverlay === true, r.circleOptsOverlay],
+        ["the circle's settings are a gear in its corner", r.circleGear === true, r.circleGear],
         ["Escape closes the circle options", r.circleOptsEscape === true, r.circleOptsEscape],
         ["focus view hides the chrome", r.focusIn === true, r.focusIn + " " + (r.focusError || "")],
+        ["the focus bar drops down from a fixed menu button, closed on entry", r.focusMenu === true, r.focusMenu],
+        ["Escape closes the focus menu before leaving focus", r.focusMenuEscape === true, r.focusMenuEscape],
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["the mirror's grip names what it shows; empty, it hides", r.focusMirrorLabel === true, r.focusMirrorLabel],
         ["focus parts reorder by dragging in the bar, and with Alt+arrows", r.focusReorder === true, r.focusReorder],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
-        ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
+        ["Escape leaves the focus view, focus back on its button", r.focusOut === true, r.focusOut],
         ["focus: a click doesn't resize; a drag grows the face in 16 px steps", r.focusResize === true, r.focusResize],
         ["a focus size stays in the focus view", r.focusSizeStaysInFocus === true, r.focusSizeStaysInFocus],
         ["double-clicking a grip resets the size", r.focusSizeReset === true, r.focusSizeReset],

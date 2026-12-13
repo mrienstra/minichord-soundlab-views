@@ -2159,7 +2159,6 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
    sharing the controls above and the legend below; the panel widens to hold two */
 .play-views > .circle-panel.has-pair { flex: 2 1 18rem; max-width: 36rem; }
 .circle-panel.has-pair { display: flex; flex-wrap: wrap; align-items: center; }
-.circle-panel.has-pair > .circle-controls,
 .circle-panel.has-pair > .circle-legend,
 .circle-panel.has-pair > .circle-approx { flex: 0 0 100%; }
 .circle-panel.has-pair > .circle-facebox,
@@ -2190,8 +2189,7 @@ body.play-focus #middle { grid-column: 1; }
 /* the parts in one wrapping row, in the player's order (--focus-order, from the bar):
    a part sits beside the one before it when both fit, and is a row of its own when
    not. The staff and the circle are lifted out of their own row into this one. The
-   bar comes first, then the notices; an empty full-width item (::before) ends the
-   bar's line. Unsized, the mirror, the history and the rhythm take a whole row, and
+   notices come first. Unsized, the mirror, the history and the rhythm take a whole row, and
    the staff and the circle keep their shares. (.layout.devicemap in the selectors to
    out-rank Play's own column rules, and its flex: 1 for the mirror.) */
 body.play-focus .layout.devicemap #middle-content {
@@ -2201,11 +2199,8 @@ body.play-focus .layout.devicemap #middle-content {
      .play-views, keep to each other: another part placed between them is visited after) */
   reading-flow: flex-visual;
 }
-body.play-focus .layout.devicemap #middle-content::before { content: ""; flex: 0 0 100%; height: 0; order: -1; }
 body.play-focus .layout.devicemap #middle-content > * { flex: 0 0 100%; min-width: 0; order: var(--focus-order, -1); }
-/* (the bar's negative margin takes back the gap the empty line adds; the parts' own top
-   margins, which space them in Play's column, would add to the row gap here) */
-body.play-focus .layout.devicemap #middle-content > .play-focus-bar { order: -2; flex: 0 0 auto; margin-bottom: -0.5rem; }
+/* (the parts' own top margins, which space them in Play's column, would add to the row gap) */
 body.play-focus .layout.devicemap #middle-content > .chord-strip,
 body.play-focus .layout.devicemap #middle-content > .play-rhythm-wrap { margin-top: 0; }
 body.play-focus .layout.devicemap #middle-content > .play-views { display: contents; }
@@ -2248,31 +2243,46 @@ body.play-focus .layout.devicemap #middle-content .play-views > .rs-sized { widt
 body.play-focus #middle-content .rs-sized .staff-svg,
 body.play-focus #middle-content .rs-sized .circle-svg { max-height: none; }
 
-/* the bar: first in the column, right-aligned, and sticky so it stays in reach
-   when the column scrolls. It takes its own room, so it never covers a part,
-   and wraps on a narrow screen. Quiet until pointed at or tabbed into. */
-.play-focus-bar { display: none; }
-body.play-focus #middle-content > .play-focus-bar {
-  position: sticky; top: 0; z-index: 5;
-  display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px;
-  align-self: flex-end; width: fit-content; max-width: 100%; margin: 0 0 0.4rem auto;
-  padding: 5px 6px; border-radius: var(--radius-sm);
-  background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
-  opacity: 0.75; transition: opacity 0.15s;
+/* the menu: a small button floating in the top-left corner (the pitch circle's own
+   settings are in its top-right), quiet until pointed at or tabbed to; the bar drops
+   down from it. Fixed, so it stays in reach when the column scrolls, and out of the
+   row, so the parts have the whole screen. */
+.play-focus-menu { display: none; }
+body.play-focus #middle > .play-focus-menu {
+  display: block; position: fixed; z-index: 20;
+  top: calc(env(safe-area-inset-top, 0px) + 6px); left: calc(env(safe-area-inset-left, 0px) + 6px);
 }
-body.play-focus #middle-content > .play-focus-bar:hover,
-body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
-@media (hover: none) { body.play-focus #middle-content > .play-focus-bar { opacity: 1; } }
+.play-focus-menu > summary { list-style: none; }
+.play-focus-menu > summary::-webkit-details-marker { display: none; }
+.pfm-btn {
+  display: grid; place-items: center; width: 32px; height: 32px; cursor: pointer;
+  border-radius: var(--radius-sm); color: var(--text-dim);
+  background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
+  opacity: 0.55; transition: opacity 0.15s;
+}
+.pfm-btn:hover, .pfm-btn:focus-visible, .play-focus-menu[open] > .pfm-btn { opacity: 1; color: var(--text); }
+.pfm-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) { .pfm-btn { opacity: 0.8; } }
+.play-focus-bar {
+  position: absolute; top: calc(100% + 4px); left: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  width: max-content; max-width: calc(100vw - 12px); max-height: calc(100vh - 56px); overflow-y: auto;
+  padding: 7px; border-radius: var(--radius-sm);
+  background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
+}
 .play-focus-bar .pfb-label { font-size: 0.68rem; color: var(--text-dim); margin: 0 2px; }
-.play-focus-bar .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
-.play-focus-bar .mini-btn { min-height: 24px; }
-/* the parts' toggles, in their order on the page, each unit draggable along the bar (the
-   chord name and the pads & harp are one unit, drawn joined) */
-.play-focus-bar .pfb-parts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.play-focus-bar .pfb-unit { display: inline-flex; gap: 1px; border-radius: var(--radius-sm); }
-.play-focus-bar .pfb-unit .seg-btn { touch-action: none; }
+.play-focus-bar .seg-btn { font-size: 0.72rem; padding: 5px 9px; min-height: 28px; }
+.play-focus-bar .mini-btn { min-height: 28px; }
+/* the parts' toggles, top to bottom in their order on the page, each unit draggable up
+   and down by its grip or its buttons (the chord name and the pads & harp are one unit) */
+.play-focus-bar .pfb-parts { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.play-focus-bar .pfb-unit { display: flex; align-items: center; gap: 2px; border-radius: var(--radius-sm); }
+.play-focus-bar .pfb-unit .seg-btn { flex: 1 1 auto; touch-action: none; }
+.play-focus-bar .pfb-grip { flex: 0 0 auto; width: 14px; text-align: center; color: var(--text-faint); cursor: grab; touch-action: none; user-select: none; }
 .play-focus-bar .pfb-unit.pfb-dragging { outline: 2px dashed var(--accent); outline-offset: 1px; }
-.play-focus-bar .pfb-unit.pfb-dragging .seg-btn { cursor: grabbing; }
+.play-focus-bar .pfb-unit.pfb-dragging .seg-btn, .play-focus-bar .pfb-unit.pfb-dragging .pfb-grip { cursor: grabbing; }
+.play-focus-bar .pfb-foot { display: flex; gap: 4px; padding-top: 4px; border-top: 0.5px solid var(--line); }
+.play-focus-bar .pfb-foot > * { flex: 1 1 auto; }
 
 /* ---- chord history strip (chordstrip.js) ----------------------------------
    The last eight chords, newest on the right, each with its roman numeral and
@@ -2326,24 +2336,26 @@ body.play-focus #middle-content > .play-focus-bar:focus-within { opacity: 1; }
   box-shadow: var(--shadow-sm);
 }
 
-/* the order switch: small, top-right, out of the circle's way */
-.circle-controls { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+/* the settings (order and options): one small gear in the panel's top-right corner,
+   which the round face leaves empty, opening a dropdown over the circle, so neither
+   takes room from it (closed by a click outside or Escape, in soundlab.js) */
+.circle-controls { position: absolute; top: 4px; right: 4px; z-index: 4; }
 .circle-controls .seg-btn { font-size: 0.68rem; padding: 4px 8px; min-height: 24px; }
-/* the on/off options sit behind a disclosure that opens as a small dropdown over
-   the circle, so opening them takes no room from it (closed by a click outside or
-   Escape, in soundlab.js). The arrow is decoration: empty alt text keeps screen
-   readers from reading it out. */
 .circle-opts { position: relative; }
 .circle-opts > summary { list-style: none; }
 .circle-opts > summary::-webkit-details-marker { display: none; }
-.circle-opts > summary::after { content: " \25BE" / ""; }
-.circle-opts[open] > summary::after { content: " \25B4" / ""; }
+.circle-controls .circle-opts-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; opacity: 0.6; }
+.circle-opts-btn:hover, .circle-opts-btn:focus-visible, .circle-opts[open] > .circle-opts-btn { opacity: 1; }
 .circle-opt-list {
   position: absolute; z-index: 4; top: calc(100% + 4px); right: 0;
   display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   padding: 5px; border-radius: var(--radius-sm);
   background: var(--panel); border: 0.5px solid var(--line); box-shadow: var(--shadow-sm);
 }
+.circle-opt-list.hang-right { right: auto; left: 0; }
+/* the order (one of three) in a row on top, ruled off from the on/off options below */
+.circle-opt-list > .seg { display: flex; flex-wrap: nowrap; gap: 2px; padding-bottom: 5px; margin-bottom: 1px; border-bottom: 0.5px solid var(--line); }
+.circle-opt-list > .seg > .seg-btn { flex: 1 1 auto; }
 
 .circle-svg { display: block; width: 100%; height: auto; max-height: 15rem; margin: 0 auto; }
 /* a change of order glides each dot to its new place; the shape steps aside
