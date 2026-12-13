@@ -7389,7 +7389,10 @@
     controller.onConnectionChange = (connected, msg) => {
       if (!connected) updateConnectionUI(false, autoConnecting ? "" : msg);
       if (deviceMap) deviceMap.setConnected(connected);
-      if (!connected) eachPitchView(cv => cv.clear());   // nothing sounds once the device is gone
+      if (!connected) {   // nothing sounds once the device is gone
+        eachPitchView(cv => cv.clear());
+        if (staffView) staffView.clear();
+      }
       midiRec.connection(connected);
     };
     controller.onDataReceived = data => loadFromDevice(data);

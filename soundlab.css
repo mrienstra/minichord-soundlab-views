@@ -2131,6 +2131,14 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
 
 .staff-acc { fill: var(--text-dim); font-family: "Sound Lab Accidentals Staff"; font-size: 36px; }
 
+/* the score scrolls left as columns arrive (staff.js, "the score"): each column slides, and
+   fades out at the left edge. What has finished sounding is dimmed; a held chord draws a
+   faint line from each note to the present. */
+.staff-col { transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
+.staff-col.is-past .staff-note, .staff-col.is-past .staff-ottava { opacity: 0.45; }
+.staff-hold { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; opacity: 0.3; }
+.staff-hold.is-rhythm { stroke: var(--rhythm-note, #c08a52); }
+
 .staff-analysis {
   margin: 2px 0 0;
   text-align: center;

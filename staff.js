@@ -2,12 +2,12 @@
  *
  * Draws what the minichord is sounding on a two-stave system — chord voices on
  * the bass stave, harp strings on the treble — with the key signature in place
- * and a roman numeral for the held chord.
+ * and a roman numeral for the held chord. What has sounded scrolls to the left,
+ * a column per chord and per harp note, the present at the right (see "the
+ * score" below).
  *
- * Built once and then only moved: the staves, clefs and key signature are static
- * until the key changes, and note heads come from a fixed pool of <use> elements
- * that are repositioned and shown or hidden. No note event allocates or
- * re-renders anything.
+ * The staves, clefs and key signature are static until the key changes. A
+ * note event draws only the column it starts or changes; the rest just move.
  *
  * Positions are diatonic "steps": letter index (C=0..B=6) plus seven per octave,
  * so C4 is 28. Every staff line and space is one step, which makes placement a
@@ -21,8 +21,11 @@
   // ---- geometry -----------------------------------------------------------
   const GAP = 9;                 // px between staff lines
   const HALF = GAP / 2;          // one diatonic step
-  const TREBLE_TOP = 22;         // y of the treble's top line (F5, step 38)
-  const BASS_TOP = 104;          // y of the bass's top line (A3, step 26)
+  // the treble's top line leaves room above for a note drawn under an octave sign (up to
+  // C6, four steps up) and, above that, the sign itself on a row of its own
+  const TREBLE_TOP = 33;         // y of the treble's top line (F5, step 38)
+  const BASS_TOP = 115;          // y of the bass's top line (A3, step 26)
+  const OTTAVA_Y = 9;            // the baseline of the 8va / 15ma row
   const TREBLE_TOP_STEP = 38;
   const BASS_TOP_STEP = 26;
   const CLEF_X = 8;              // clefs sit hard left
@@ -30,7 +33,7 @@
   const LEFT = 52;               // fallback content start, before the clefs are measured
   const RIGHT_PAD = 14;
   const WIDTH = 360;
-  const HEIGHT = 172;
+  const HEIGHT = 183;
 
   const trebleY = step => TREBLE_TOP + (TREBLE_TOP_STEP - step) * HALF;
   const bassY = step => BASS_TOP + (BASS_TOP_STEP - step) * HALF;
@@ -309,27 +312,11 @@
     const keyLayer = el("g", { class: "staff-key" });
     staticLayer.appendChild(keyLayer);
 
-    // note-head pool: seven chord voices and twelve strings is the ceiling
-    const POOL = 20;
-    const slots = [];
-    for (let i = 0; i < POOL; i++) {
-      const g = el("g", { class: "staff-note", display: "none" });
-      const use = el("use", { href: "#sl-head" });
-      use.setAttributeNS("http://www.w3.org/1999/xlink", "href", "#sl-head");
-      const acc = el("text", { class: "staff-acc" });
-      const l1 = el("line", { class: "staff-ledger", visibility: "hidden" });
-      const l2 = el("line", { class: "staff-ledger", visibility: "hidden" });
-      const l3 = el("line", { class: "staff-ledger", visibility: "hidden" });
-      g.append(l1, l2, l3, use, acc);
-      noteLayer.appendChild(g);
-      slots.push({ g, use, acc, ledgers: [l1, l2, l3], midi: null, role: null });
-    }
-
-    const ottavaT = el("text", { x: WIDTH - RIGHT_PAD - 26, y: TREBLE_TOP - 5, class: "staff-ottava", visibility: "hidden" });
-    ottavaT.textContent = "8va";
-    const ottavaB = el("text", { x: WIDTH - RIGHT_PAD - 26, y: BASS_TOP + 4 * GAP + 13, class: "staff-ottava", visibility: "hidden" });
-    ottavaB.textContent = "8vb";
-    staticLayer.append(ottavaT, ottavaB);
+    // the score: a column per chord and per harp note, oldest on the left, and under them
+    // the lines a held chord draws to the present
+    const holdLayer = el("g", { class: "staff-holds" });
+    const colLayer = el("g", { class: "staff-cols" });
+    noteLayer.append(holdLayer, colLayer);
 
     const analysis = document.createElement("p");
     analysis.className = "staff-analysis";
@@ -366,13 +353,56 @@
       root.dataset.drawnAs = drawnAs || "";
     }
 
-    // A chord sounds as one event, so its voices stack on a single x like a real
-    // chord. The harp is strummed one string at a time, so those spread across.
-    const chordX = () => contentLeft + 30;   // leaves room for three accidental columns
-    function harpX(index, total) {
-      const from = contentLeft + 74, to = WIDTH - RIGHT_PAD - 16;
-      if (total <= 1) return (from + to) / 2;
-      return from + (to - from) * (index / (total - 1));
+    /* ---- the score ---------------------------------------------------------
+     * What has sounded reads left to right like a line of music, the present at its
+     * right end. A chord is one column, its voices stacked; each harp note is a column
+     * of its own, as it is plucked. The columns fill the staff from the left; once it
+     * is full, each new one moves the rest left, and the oldest fade out at the key
+     * signature. What is sounding is drawn bright, what has finished dimmed.
+     *
+     * A chord change is one column even though its voices arrive one at a time: the
+     * firmware retunes a voice every 14-17 ms, so a column takes in every note that
+     * joins in the SETTLE_MS after its first. A change after that is a new chord, so F
+     * held and then turned to F/C is two columns. A voice let go counts only if the
+     * rest are still held SETTLE_MS later, so letting a chord go, all at once or a
+     * voice at a time, leaves its column whole: inside SETTLE_MS of its first note
+     * what's held is the column, after it what's held is a new column.
+     *
+     * A column fades out at the left edge before it goes, and once faded it stays
+     * gone, even if the chord that pushed it there is let go.
+     *
+     * A held chord draws a faint line from each of its notes to the present, so the
+     * harp notes played over it read as played over it. Pushed past the left edge by
+     * them, it waits there, the line still running, as a tied chord is printed again
+     * at the start of a new line of music. */
+    const SETTLE_MS = 80;     // a change while held retunes four voices in about 60 ms
+    const GONE_MS = 250;      // a faded column is dropped this long after, its fade done
+    const KEEP = 64;          // a backstop: columns are dropped long before this
+    const COL_GAP = 9;        // between one column's last head and the next column
+    const FADE = 18;          // px over which a column fades as it nears the left edge
+    let cols = [];
+    let openChord = null;     // the chord column that is sounding now
+    let offTimer = null;      // a voice let go: is the rest of the chord still held?
+
+    // the chord's or the harp's column that is sounding now: drawn bright, and spelled
+    // as the speller reads it now (a past one keeps the spelling it had)
+    const isLive = c => (c.role === "chord" ? c === openChord : c.on);
+
+    // Which stave a note belongs on, and whether it needs an octave sign. This
+    // is decided by pitch, not by whether it came from the chord or the harp:
+    // the minichord's chord voices sit above middle C, so putting them on the
+    // bass stave by role would leave every one of them on ledger lines.
+    //   treble comfortably holds steps 28-42 (C4 to C6)
+    //   bass   comfortably holds steps 14-28 (C2 to C4)
+    // Beyond that the note is drawn an octave in and marked 8va or 8vb, and past
+    // another octave two octaves in, marked 15ma or 15mb.
+    function assign(step) {
+      if (step >= 50) return { treble: true, shift: -14, mark: "15ma" };
+      if (step >= 43) return { treble: true, shift: -7, mark: "8va" };
+      if (step >= 28) return { treble: true, shift: 0, mark: null };
+      if (step >= 13) return { treble: false, shift: 0, mark: null };
+      if (step >= 6) return { treble: false, shift: 7, mark: "8vb" };
+      return { treble: false, shift: 14, mark: "15mb" };
     }
 
     // Two notes a step apart cannot share a column; notation nudges the upper one
@@ -385,143 +415,213 @@
       return off;
     }
 
-    // Which stave a note belongs on, and whether it needs an octave sign. This
-    // is decided by pitch, not by whether it came from the chord or the harp:
-    // the minichord's chord voices sit above middle C, so putting them on the
-    // bass stave by role would leave every one of them on ledger lines.
-    //   treble comfortably holds steps 28-42 (C4 to C6)
-    //   bass   comfortably holds steps 14-28 (C2 to C4)
-    // Beyond that the note is drawn an octave in and marked 8va or 8vb.
-    function assign(step) {
-      if (step >= 43) return { treble: true, shift: -7, mark: "8va" };
-      if (step >= 28) return { treble: true, shift: 0, mark: null };
-      if (step >= 13) return { treble: false, shift: 0, mark: null };
-      return { treble: false, shift: 7, mark: "8vb" };
+    // draws a column's notes in its own coordinates (x from its left edge) and
+    // measures it: hx is where its heads sit, width how far the next column starts
+    function build(col) {
+      const altered = keyAltered(key);
+      const live = isLive(col);
+      const list = col.notes;
+      const placed = list.map(m => {
+        if (live || !col.spell.has(m)) col.spell.set(m, speller(col.role, m));
+        return place(m, key, col.spell.get(m));
+      });
+      const isChord = col.role === "chord";
+      const nudge = isChord ? seconds(placed.map(p => p.step)) : placed.map(() => 0);
+      // Accidentals sit in their own column to the LEFT of the whole stack, so a
+      // note nudged right by a second cannot cover the one belonging to the note
+      // below it. Two share a column only if their glyphs clear each other
+      // vertically, measured from the font's own bounding boxes: a flat reaches
+      // almost two spaces above its note and a quarter-tone flat just as far,
+      // so a stack of thirds needs a column each. Highest note first, as
+      // engraving does.
+      const accAt = placed.map(p => {
+        const a = assign(p.step);
+        const drawStep = p.step + a.shift;
+        const need = !!p.heji || p.alt !== (altered.get(((drawStep % 7) + 7) % 7) || 0);
+        return { drawStep, treble: a.treble, mark: a.mark, need, glyph: need ? accGlyphs(p.alt, p.heji) : null };
+      });
+      const accCol = new Array(placed.length).fill(0);
+      const colW = [];   // each column's widest glyph, so the next sits clear of it
+      const stacks = [];   // the accidentals in each column
+      accAt.map((v, i) => i).filter(i => accAt[i].need)
+        .sort((a, b) => accAt[b].drawStep - accAt[a].drawStep)
+        .forEach(i => {
+          // vertical extent in px, on the note's own stave (steps are HALF apart)
+          const span = v => ({ top: -v.drawStep * HALF - v.glyph.up, bottom: -v.drawStep * HALF + v.glyph.down });
+          const me = span(accAt[i]);
+          let c = 0;
+          while ((stacks[c] || []).some(o => {
+            if (o.treble !== accAt[i].treble) return false;
+            const them = span(o);
+            return me.top < them.bottom + 1 && them.top < me.bottom + 1;
+          })) c++;
+          (stacks[c] = stacks[c] || []).push(accAt[i]);
+          accCol[i] = c;
+          colW[c] = Math.max(colW[c] || 0, accAt[i].glyph.width);
+        });
+      // the right edge of accidental column c: clear of the notehead, then of every
+      // column to its right
+      const ACC_GAP = 2;
+      const colRight = (c, x) => { let r = x - 7; for (let k = 0; k < c; k++) r -= (colW[k] || 0) + ACC_GAP; return r; };
+      const accReach = colW.length ? 7 + colW.reduce((sum, w) => sum + (w || 0) + ACC_GAP, 0) : 0;
+      const hx = Math.max(9, accReach + 1);   // a ledger line reaches 8 px left of its head
+      const kind = col.role === "harp" ? "is-harp" : col.rhythm ? "is-rhythm" : "is-chord";
+      const kids = [];
+      col.heads = [];
+      list.forEach((midi, i) => {
+        const acc = accAt[i];
+        const y = acc.treble ? trebleY(acc.drawStep) : bassY(acc.drawStep);
+        const x = hx + nudge[i];
+        col.heads.push({ midi, x, y });
+        const g = el("g", { class: "staff-note " + kind });
+        const topStep = acc.treble ? TREBLE_TOP_STEP : BASS_TOP_STEP;
+        const ledger = ls => {
+          const ly = acc.treble ? trebleY(ls) : bassY(ls);
+          g.appendChild(el("line", { class: "staff-ledger", x1: x - 8, x2: x + 8, y1: ly, y2: ly }));
+        };
+        for (let ls = topStep - 10, n = 0; ls >= acc.drawStep && n < 3; ls -= 2, n++) ledger(ls);
+        for (let ls = topStep + 2, n = 0; ls <= acc.drawStep && n < 3; ls += 2, n++) ledger(ls);
+        const use = el("use", { href: "#sl-head", x, y });
+        use.setAttributeNS("http://www.w3.org/1999/xlink", "href", "#sl-head");
+        g.appendChild(use);
+        if (acc.need) {
+          const t = el("text", { class: "staff-acc", x: colRight(accCol[i], hx) - acc.glyph.width, y });
+          t.textContent = acc.glyph.text;
+          g.appendChild(t);
+        }
+        kids.push(g);
+      });
+      // the octave sign (the column's widest, if it has two): above the treble on a row of
+      // its own, below the bass clear of the column's heads. layout() shows it only where a
+      // run of columns with that sign starts
+      col.marks = {};
+      [true, false].forEach(treble => {
+        const at = accAt.map((a, i) => i).filter(i => accAt[i].treble === treble && accAt[i].mark);
+        if (!at.length) return;
+        const mark = at.map(i => accAt[i].mark).sort().reverse().find(m => m.startsWith("15")) || at.map(i => accAt[i].mark)[0];
+        const ys = at.map(i => col.heads[i].y);
+        const y = treble ? OTTAVA_Y : Math.min(HEIGHT - 2, Math.max(BASS_TOP + 4 * GAP + 13, Math.max(...ys) + 13));
+        const t = el("text", { class: "staff-ottava", x: hx - 8, y });
+        t.textContent = mark; kids.push(t); col.marks[treble ? "t" : "b"] = t;
+      });
+      col.g.replaceChildren(...kids);
+      col.g.setAttribute("class", "staff-col " + (live ? "is-live" : "is-past"));
+      col.width = hx + 5 + Math.max(0, ...nudge) + COL_GAP;
+      col.dirty = false;
+    }
+
+    // places the columns: from the left while they fit, then the newest at the right
+    // edge; the chord still sounding waits at the left edge rather than leave
+    function layout() {
+      // first, what faded out a while ago goes (before anything is placed, so placing
+      // twice places alike)
+      const t = Date.now();
+      const drop = c => { c.g.remove(); cols.splice(cols.indexOf(c), 1); };
+      cols.filter(c => c !== openChord && c.goneAt != null && t - c.goneAt >= GONE_MS).forEach(drop);
+      while (cols.length > KEEP) drop(cols.find(k => k !== openChord));
+      const left = contentLeft, right = WIDTH - RIGHT_PAD - 2;
+      const total = cols.reduce((s, c) => s + c.width, 0);
+      const start = left + 4;   // where the first column sits while the staff is filling
+      let x = Math.min(start, right - total);
+      cols.forEach(c => { c.x = x; x += c.width; });
+      const now = x - COL_GAP + 6;   // just past the newest head
+      const pin = openChord && openChord.x < start ? openChord : null;
+      if (pin) pin.x = start;
+      // a column is whole where the first one sits and gone FADE px further left; with a
+      // chord waiting there, gone by the time it reaches that chord. Gone, it stays gone.
+      const gone0 = pin ? start + pin.width : start - FADE;
+      let markT = null, markB = null;   // the octave sign the column before shows
+      cols.forEach(c => {
+        let fade = c === pin ? 1 : Math.max(0, Math.min(1, (c.x - gone0) / FADE));
+        if (c.goneAt != null && c !== openChord) fade = 0;
+        else if (fade === 0 && c !== openChord) c.goneAt = t;
+        c.g.style.transform = `translate(${c.x}px, 0px)`;
+        c.g.style.opacity = String(Math.round(fade * 100) / 100);
+        // a run of columns an octave up (or down) is marked once, where it starts
+        if (c.marks.t) c.marks.t.setAttribute("visibility", markT === c.marks.t.textContent ? "hidden" : "visible");
+        if (c.marks.b) c.marks.b.setAttribute("visibility", markB === c.marks.b.textContent ? "hidden" : "visible");
+        markT = fade > 0 && c.marks.t ? c.marks.t.textContent : null;
+        markB = fade > 0 && c.marks.b ? c.marks.b.textContent : null;
+      });
+      // the held chord's lines, from each sounding note to the present, once anything has
+      // been played over it
+      const holds = [];
+      if (openChord && openChord.heads && openChord !== cols[cols.length - 1]) {
+        openChord.heads.forEach(h => {
+          if (!sounding.chord.has(h.midi)) return;
+          const x1 = openChord.x + h.x + 6;
+          if (now - x1 < 4) return;
+          holds.push(el("line", { class: "staff-hold" + (openChord.rhythm ? " is-rhythm" : ""), x1, x2: now, y1: h.y, y2: h.y }));
+        });
+      }
+      holdLayer.replaceChildren(...holds);
     }
 
     function refresh() {
-      const altered = keyAltered(key);
-      const chord = [...sounding.chord.keys()].sort((a, b) => a - b);
-      const harp = [...sounding.harp.keys()].sort((a, b) => a - b);
-      let slot = 0;
-      const marks = new Set();
-
-      const draw = (list, role) => {
-        const placed = list.map(m => place(m, key, speller(role, m)));
-        // a chord sounds at once, so its voices share a column and any second is
-        // nudged; the harp is strummed, so its notes spread across instead
-        const isChord = role === "chord";
-        const nudge = isChord ? seconds(placed.map(p => p.step)) : placed.map(() => 0);
-        // Accidentals sit in their own column to the LEFT of the whole stack, so a
-        // note nudged right by a second cannot cover the one belonging to the note
-        // below it. Two share a column only if their glyphs clear each other
-        // vertically, measured from the font's own bounding boxes: a flat reaches
-        // almost two spaces above its note and a quarter-tone flat just as far,
-        // so a stack of thirds needs a column each. Highest note first, as
-        // engraving does.
-        const accAt = placed.map(p => {
-          const a = assign(p.step);
-          const drawStep = p.step + a.shift;
-          const need = !!p.heji || p.alt !== (altered.get(((drawStep % 7) + 7) % 7) || 0);
-          return { drawStep, treble: a.treble, need, glyph: need ? accGlyphs(p.alt, p.heji) : null };
-        });
-        const accCol = new Array(placed.length).fill(0);
-        const colW = [];   // each column's widest glyph, so the next sits clear of it
-        if (isChord) {
-          const cols = [];
-          accAt.map((v, i) => i).filter(i => accAt[i].need)
-            .sort((a, b) => accAt[b].drawStep - accAt[a].drawStep)
-            .forEach(i => {
-              // vertical extent in px, on the note's own stave (steps are HALF apart)
-              const span = v => ({ top: -v.drawStep * HALF - v.glyph.up, bottom: -v.drawStep * HALF + v.glyph.down });
-              const me = span(accAt[i]);
-              let c = 0;
-              while ((cols[c] || []).some(o => {
-                if (o.treble !== accAt[i].treble) return false;
-                const them = span(o);
-                return me.top < them.bottom + 1 && them.top < me.bottom + 1;
-              })) c++;
-              (cols[c] = cols[c] || []).push(accAt[i]);
-              accCol[i] = c;
-              colW[c] = Math.max(colW[c] || 0, accAt[i].glyph.width);
-            });
+      cols.forEach(c => { if (c.dirty) build(c); });
+      layout();
+    }
+    let nextId = 0;
+    function addCol(col) {
+      col.id = nextId++;
+      col.g = el("g", { class: "staff-col" });
+      col.spell = new Map();
+      col.dirty = true;
+      cols.push(col);
+      build(col);
+      // in place before it is shown, so it doesn't slide in from the corner
+      layout();
+      colLayer.appendChild(col.g);
+    }
+    const chordNow = () => [...sounding.chord.keys()].sort((a, b) => a - b);
+    function newChord(notes) {
+      const was = openChord;
+      openChord = null;
+      if (was) was.dirty = true;   // now past
+      addCol({ role: "chord", notes, at: Date.now(), rhythm: chordIsRhythm });
+      openChord = cols[cols.length - 1];
+      openChord.dirty = true;      // built while it was not yet open: spelled and drawn live
+    }
+    function chordChanged(on) {
+      clearTimeout(offTimer); offTimer = null;
+      const notes = chordNow();
+      if (!notes.length) {   // all let go: the chord is over, its column keeps what it was
+        if (openChord) { openChord.dirty = true; openChord = null; }
+      } else if (!openChord) {
+        newChord(notes);
+      } else if (notes.join() !== openChord.notes.join()) {
+        const col = openChord, landing = Date.now() - col.at < SETTLE_MS;
+        if (on && landing) { col.notes = notes; col.dirty = true; }   // a voice joining
+        else if (on) newChord(notes);
+        else {
+          // a voice let go with others held: it counts only if they stay. Inside SETTLE_MS
+          // of the chord's first note what's held is this chord, after it a new one.
+          offTimer = setTimeout(() => {
+            offTimer = null;
+            const now = chordNow();
+            if (openChord !== col || !now.length || now.join() === col.notes.join()) return;
+            if (landing) { col.notes = now; col.dirty = true; } else newChord(now);
+            refresh();
+          }, SETTLE_MS);
         }
-        // the right edge of column c: clear of the notehead, then of every
-        // column to its right
-        const ACC_GAP = 2;
-        const colRight = (c, x) => { let r = x - 7; for (let k = 0; k < c; k++) r -= (colW[k] || 0) + ACC_GAP; return r; };
-        // chordX leaves 30px for accidentals; a wide stack of them (three columns
-        // of three-quarter flats, or HEJI's compound signs) moves the chord right
-        // rather than into the key signature
-        const accReach = 7 + colW.reduce((sum, w) => sum + (w || 0) + ACC_GAP, 0);
-        const cX = isChord ? chordX() + Math.max(0, accReach - 28) : 0;
-        list.forEach((midi, i) => {
-          if (slot >= POOL) return;
-          const sl = slots[slot++];
-          const { step } = placed[i];
-          const a = assign(step);
-          const drawStep = step + a.shift;
-          if (a.mark) marks.add(a.mark + (a.treble ? "-t" : "-b"));
-          const y = a.treble ? trebleY(drawStep) : bassY(drawStep);
-          const x = (isChord ? cX : harpX(i, list.length)) + nudge[i];
-
-          sl.use.setAttribute("x", x);
-          sl.use.setAttribute("y", y);
-          sl.g.setAttribute("class", "staff-note "
-            + (isChord ? (chordIsRhythm ? "is-rhythm" : "is-chord") : "is-harp"));
-          sl.g.setAttribute("display", "");
-
-          const acc = accAt[i];
-          if (acc.need) {
-            sl.acc.textContent = acc.glyph.text;
-            sl.acc.setAttribute("x", colRight(accCol[i], isChord ? cX : x) - acc.glyph.width);
-            sl.acc.setAttribute("y", y);
-            sl.acc.setAttribute("visibility", "visible");
-          } else {
-            sl.acc.setAttribute("visibility", "hidden");
-          }
-
-          const topStep = a.treble ? TREBLE_TOP_STEP : BASS_TOP_STEP;
-          const botStep = topStep - 8;
-          let n = 0;
-          for (let ls = botStep - 2; ls >= drawStep && n < 3; ls -= 2) {
-            const l = sl.ledgers[n++];
-            const ly = a.treble ? trebleY(ls) : bassY(ls);
-            l.setAttribute("x1", x - 8); l.setAttribute("x2", x + 8);
-            l.setAttribute("y1", ly); l.setAttribute("y2", ly);
-            l.setAttribute("visibility", "visible");
-          }
-          for (let ls = topStep + 2; ls <= drawStep && n < 3; ls += 2) {
-            const l = sl.ledgers[n++];
-            const ly = a.treble ? trebleY(ls) : bassY(ls);
-            l.setAttribute("x1", x - 8); l.setAttribute("x2", x + 8);
-            l.setAttribute("y1", ly); l.setAttribute("y2", ly);
-            l.setAttribute("visibility", "visible");
-          }
-          for (let k = n; k < 3; k++) sl.ledgers[k].setAttribute("visibility", "hidden");
-        });
-      };
-
-      draw(chord, "chord");
-      draw(harp, "harp");
-      for (let i = slot; i < POOL; i++) slots[i].g.setAttribute("display", "none");
-
-      ottavaT.setAttribute("visibility", marks.has("8va-t") ? "visible" : "hidden");
-      ottavaB.setAttribute("visibility", marks.has("8vb-b") ? "visible" : "hidden");
+      }
+      refresh();
     }
 
     return {
       el: root,
       // whoever knows what is being played supplies (role, midi) -> {letter, alt}
       setSpeller(fn) { speller = typeof fn === "function" ? fn : (() => null); },
-      // re-place the notes already sounding, for when the spelling has caught up
-      reflow() { refresh(); },
+      // re-spell what is sounding, for when the spelling has caught up
+      reflow() { cols.forEach(c => { if (isLive(c)) c.dirty = true; }); refresh(); },
       // the chord port is carrying the device's rhythm engine rather than
       // something being played. Safe to call on every reconcile: unchanged is free.
+      // It colours the chord sounding now and those after; the past keeps its colour.
       setRhythm(on) {
         on = !!on;
         if (on === chordIsRhythm) return;
         chordIsRhythm = on;
+        if (openChord) { openChord.rhythm = on; openChord.dirty = true; }
         refresh();
       },
       // call once the panel is in the document so the clefs can be measured
@@ -532,20 +632,35 @@
         key = kk;
         layoutForKey();       // a wider signature pushes the notes right
         drawKeySignature();
+        cols.forEach(c => { c.dirty = true; });   // accidentals are read against the signature
         refresh();
       },
       noteOn(role, midi) {
         const bag = role === "harp" ? sounding.harp : sounding.chord;
         bag.set(midi, (bag.get(midi) || 0) + 1);
-        refresh();
+        if (role === "harp") { addCol({ role: "harp", notes: [midi], on: true }); refresh(); }
+        else chordChanged(true);
       },
       noteOff(role, midi) {
         const bag = role === "harp" ? sounding.harp : sounding.chord;
         const n = (bag.get(midi) || 0) - 1;
         if (n > 0) bag.set(midi, n); else bag.delete(midi);
-        refresh();
+        if (role === "harp") {
+          // each note-off ends the oldest pluck of that string still sounding (a string
+          // struck twice with no off between, as MPE can, is two plucks)
+          const c = cols.find(k => k.role === "harp" && k.on && k.notes[0] === midi);
+          if (c) { c.on = false; c.dirty = true; }
+          refresh();
+        } else chordChanged(false);
       },
-      clear() { sounding.chord.clear(); sounding.harp.clear(); refresh(); },
+      // nothing sounding, and no history
+      clear() {
+        sounding.chord.clear(); sounding.harp.clear();
+        clearTimeout(offTimer); offTimer = null;
+        cols.forEach(c => c.g.remove());
+        cols = []; openChord = null;
+        holdLayer.replaceChildren();
+      },
       // the held chord, as devicemap identified it
       setChord(held) {
         if (!held) { analysis.textContent = ""; return; }
@@ -553,6 +668,14 @@
         const bassPc = held.bassPc == null ? null : (((held.bassPc % 12) + 12) % 12);
         analysis.textContent = roman(rootPc, held.type, key, bassPc);
       },
+      // for the harness: the columns, oldest first
+      _state() {
+        return cols.map(c => ({ id: c.id, role: c.role, notes: c.notes.slice(), live: isLive(c), x: c.x, width: c.width,
+          opacity: +c.g.style.opacity, rhythm: !!c.rhythm, cls: c.g.getAttribute("class"),
+          octave: c.marks.t ? c.marks.t.getAttribute("visibility") : null }));
+      },
+      _holds() { return holdLayer.childNodes.length; },
+      _geometry: { WIDTH, RIGHT_PAD, contentLeft: () => contentLeft, SETTLE_MS, GONE_MS },
       _internals: { place, roman, keyAltered, KEY_SIG },
     };
   }
