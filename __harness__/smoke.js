@@ -78,6 +78,7 @@ f.onload = () => setTimeout(() => {
     const shown = sel => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0; };
     try {
       d.querySelector(".focus-btn").click();
+      out.focusHistoryToggle = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).some(b => b.textContent === "History");
       out.focusIn = !shown(".topbar") && !shown("#left") && !shown("#right") && shown(".play-focus-bar") && shown(".dm-grid") && shown(".circle-panel");
       const padsBtn = Array.from(d.querySelectorAll(".play-focus-bar .seg-btn")).find(b => b.textContent === "Pads & harp");
       padsBtn.click();
@@ -94,7 +95,8 @@ f.onload = () => setTimeout(() => {
     } catch (e) { out.focusError = String(e); }
     d.querySelector('#view-switch .view-btn[data-view="about"]').click();
     out.aboutCards = d.querySelectorAll(".about-root .about-card, .about-side .about-card").length;
-    out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0;   // staff + circle are Play-only
+    out.playViewsOffPlay = (d.querySelector(".play-views") || {}).offsetWidth === 0   // staff, circle, history: Play-only
+      && (d.querySelector(".chord-strip") || {}).offsetWidth === 0;
     out.undefinedText = (d.body.textContent.match(/undefined/g) || []).length;
     // the staff's roman numeral, from the mirror's readout: play a D#7 voicing and look a
     // moment later (the readout names a chord once its voices have had time to land)
@@ -102,6 +104,7 @@ f.onload = () => setTimeout(() => {
     d7.forEach(n => ctl.onNoteEvent("chord", "on", n, 100, 1));
     setTimeout(() => {
       out.staffRoman = (d.querySelector(".staff-analysis") || {}).textContent || "";
+      out.stripChips = d.querySelectorAll(".chord-strip .cs-chip").length;
       d7.forEach(n => ctl.onNoteEvent("chord", "off", n, 0, 1));
       document.getElementById("out").textContent = "RESULT " + JSON.stringify(out);
     }, 300);
@@ -143,6 +146,8 @@ function serve() {
         ["12 harp strings", r.harpStrings === 12, r.harpStrings],
         ["12 pitch circle dots", r.circleDots === 12, r.circleDots],
         ["the staff shows the chord's roman numeral", r.staffRoman !== "", JSON.stringify(r.staffRoman)],
+        ["the chord history gets the chord", r.stripChips === 1, r.stripChips],
+        ["the focus bar has a History toggle", r.focusHistoryToggle === true, r.focusHistoryToggle],
         ["pitch circle shown on Play", r.circleShown === true, r.circleShown],
         ["pitch circle order switch", r.circleOrderBtns === 2, r.circleOrderBtns],
         ["Fifths moves the dots", r.circleOrderMoves === true, r.circleOrderMoves],
@@ -153,7 +158,7 @@ function serve() {
         ["focus bar hides a part", r.focusHidesPads === true, r.focusHidesPads],
         ["Escape closes a glossary popover before focus", r.focusKeptForGloss === true, r.focusKeptForGloss],
         ["Escape leaves the focus view", r.focusOut === true, r.focusOut],
-        ["staff and circle hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
+        ["staff, circle and history hidden off Play", r.playViewsOffPlay === true, r.playViewsOffPlay],
         ["graph canvases sized", r.canvases > 0, r.canvases],
         ["a graph painted pixels", r.painted === true, r.painted],
         ["8 about cards", r.aboutCards === 8, r.aboutCards],

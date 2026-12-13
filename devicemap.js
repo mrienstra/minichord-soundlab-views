@@ -1435,7 +1435,14 @@
     // the mirror WITHOUT them, so registering nothing must change nothing.
     const onChordCb = opts.onChord || null;   // ({col,button,type,rawType,sharp,strength,slashCol} | null on release)
     const onPluckCb = opts.onPluck || null;   // (stringIndices: number[])
+    // Has a chord actually been read since the last reset? The readout also draws the resting
+    // B major (and redraws it on a relabel) before anything is played; readoutChord hides that.
+    // emitChord is where every adopted chord passes (played, clicked, harp, rhythm). When it
+    // comes after the readout already shows the chord (the rhythm path), the views are told
+    // now; when it comes first (the played path), the readout's own onLabels follows.
+    let chordRead = false;
     const emitChord = strength => {
+      if (!chordRead) { chordRead = true; if (roCurInfo && roCurBtn === held.button) onLabels(); }
       if (!onChordCb) return;
       onChordCb({
         col: colOf(held.button), button: held.button,
@@ -2352,6 +2359,7 @@
     // `off` is the inferred live transpose Δ so the root stays correct when a pot has shifted transpose.
     let labelRootPc = null;   // the root pitch class of the last label built, for readoutChord()
     let labelBassPc = null;   // and its slash bass's, or null without one
+    let labelKeyShift = 0;    // and the semitones the sound is moved from the fingering (transpose, live Δ)
     function chordLabel(button, type, off, slashButton, sharp) {
       const names = noteNames(s);
 
@@ -2366,6 +2374,7 @@
       // quarter tone in 24, so a modified root there falls between two semitones and has no pitch class
       const sounds = MIDI_BASE + tr + toMidi(rootButton(s, button) + (sharp ? (s.flat ? -1 : 1) * MOD(s) : 0), s) + (off || 0);
       labelRootPc = Math.abs(sounds - Math.round(sounds)) < 1e-6 ? ((Math.round(sounds) % 12) + 12) % 12 : null;
+      labelKeyShift = tr + (off || 0);
       const oct = Math.floor(rm / 12) - 1;
       // the root carries its own letter, so E# stays E# rather than collapsing to F
       const rootName = spellText(spellRoot(s, button, sharp, tr + (off || 0)));
@@ -2379,8 +2388,10 @@
       return str;
     }
     let roCur = null, roCurBtn = null, harpReadT = 0, harpBtn = null;
-    // { html, rootPc, type, bassPc } of the readout's current chord, for other views: type is the
-    // engine's own (barry-resolved, e.g. "maj_sixth"), the pitch classes null off the semitones
+    // { html, rootPc, type, bassPc, keyShift } of the readout's current chord, for other views: type
+    // is the engine's own (barry-resolved, e.g. "maj_sixth"), the pitch classes (as they sound) null
+    // off the semitones, keyShift the semitones transpose moves the sound from the key's fingering
+    // (so a numeral is read against the key as it sounds, not as it is fingered)
     let roCurInfo = null;
     const HARP_PRIORITY_MS = 1500;  // after a harp note, the harp fully owns the readout (immediate window)
     const roPop = el => { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; };   // retrigger
@@ -2393,12 +2404,17 @@
     let roLedKey = "";   // the voice-led notes the note list was last drawn from
     function setReadoutChord(button, type, off, slashButton, sharp) {
       const name = chordLabel(button, type, off, slashButton, sharp);
-      const rootPc = labelRootPc, bassPc = labelBassPc;
+      const rootPc = labelRootPc, bassPc = labelBassPc, keyShift = labelKeyShift;
       // the same chord can gain a voice after it is first read (a strum fills in,
       // a led chord's fourth note lands): the name stays, the note list must not
       const ledKey = ledNotes ? ledNotes.join(",") : "";
       if (name === roCur) {
+        // after a reset the readout still shows the resting chord with no info behind it; a first
+        // chord that is that same chord has to fill it in, or it would never reach the other views
+        const fresh = !roCurInfo;
+        if (fresh) roCurInfo = { html: name, rootPc, type, bassPc, keyShift };
         if (ledKey !== roLedKey) { roLedKey = ledKey; renderReadoutDetail(button, type, off, slashButton, sharp); onLabels(); }
+        else if (fresh) onLabels();
         return;
       }
       roLedKey = ledKey;
@@ -2408,7 +2424,7 @@
         roSlot(roPrev, roCur);
       }
       roCur = name; roCurBtn = button;
-      roCurInfo = { html: name, rootPc, type, bassPc };
+      roCurInfo = { html: name, rootPc, type, bassPc, keyShift };
       roCurEl.innerHTML = name;
       roPop(roCurEl);
       renderReadoutDetail(button, type, off, slashButton, sharp);
@@ -2454,7 +2470,7 @@
     }
     // before anything is detected, show the device's default chord (button 0, the fundamental).
     // the B major it seeds is the device's resting harp context, not a chord anyone played: readoutChord stays null
-    function resetReadout() { roCur = null; roCurBtn = null; roSlot(roPrev, ""); roSlot(roPrev2, ""); roSlot(roPrev3, ""); setReadoutChord(0, resolveTable("major", s.barry), 0, null, false); roCurInfo = null; onLabels(); }
+    function resetReadout() { roCur = null; roCurBtn = null; roSlot(roPrev, ""); roSlot(roPrev2, ""); roSlot(roPrev3, ""); chordRead = false; setReadoutChord(0, resolveTable("major", s.barry), 0, null, false); roCurInfo = null; onLabels(); }
 
     // while rhythm plays the arpeggio (one note at a time) makes the live detector guess wildly, so
     // instead of letting it flicker we show the controller's fingerprinted chord as a soft "slash" tint.
@@ -3144,9 +3160,9 @@
     // spellSounding gives {letter, alt} for a sounding note, or null when the
     // engine has not worked out what is being played — callers fall back then
     const spellSounding = (role, midi) => spellMap.get(role + ":" + midi) || null;
-    // the chord the readout is showing, as { html, rootPc, type, bassPc }, or null until a chord is read after a
+    // the chord the readout is showing, as { html, rootPc, type, bassPc, keyShift }, or null until a chord is read after a
     // reset (load, disconnect). It changes only when the readout does, and onLabels fires then.
-    const readoutChord = () => roCurInfo;
+    const readoutChord = () => (chordRead ? roCurInfo : null);
     return { el: root, rebuild, onNote, onBend, setSpelling, setConnected, identifyChord, setRhythmActive, showRhythmChord, setHarpShape, spellSounding, readoutChord };
   }
 

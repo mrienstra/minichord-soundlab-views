@@ -26,6 +26,8 @@ window.Prefs = (function () {
     pins:      { def: [],        ok: v => Array.isArray(v) && v.every(Number.isInteger) },
     // whether the notation panel is shown under the device mirror
     staffShow: { def: "on",      ok: v => v === "on" || v === "off" },
+    // whether the chord history strip is shown under the staff and the circle
+    stripShow: { def: "on",      ok: v => v === "on" || v === "off" },
     // whether the pitch-class circle is shown beside the staff
     circleShow: { def: "on",     ok: v => v === "on" || v === "off" },
     // parts of the Play view the focus view leaves out (staff and circle use their own show prefs)

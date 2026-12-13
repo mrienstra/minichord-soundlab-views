@@ -170,6 +170,7 @@
   let deviceMap = null;        // live "Play" view (devicemap.js), mounted in render()
   let staffView = null;        // live notation under the mirror (staff.js)
   let circleView = null;       // live pitch-class circle beside the staff (circle.js)
+  let stripView = null;        // the last few chords, with roman numerals (chordstrip.js)
   // The staff keeps its own key rather than reading the patch, so every path that
   // replaces the patch has to tell it. Missing one leaves the staff drawing the
   // key it was last told about: no signature and sharp spelling if that was C.
@@ -180,14 +181,15 @@
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
     if (circleView) circleView.setKey(patch[35] || 0);
-    syncCircleChord();   // the staff's roman numeral is read in the key
+    if (stripView) stripView.setKey(patch[35] || 0);
+    syncReadoutViews();   // the staff's roman numeral is read in the key
     updateEdoNotice();
   };
   /* ---- focus view: Play with nothing but the parts the player picks ---------
    * No header, no side columns, no section headings or rhythm settings, just
-   * the mirror's chord name, its pads and harp, the staff, the pitch circle and
-   * the rhythm steps, each one shown or hidden from a small floating bar.
-   * The staff and the circle keep their own show prefs (one switch each,
+   * the mirror's chord name, its pads and harp, the staff, the pitch circle, the
+   * chord history and the rhythm steps, each one shown or hidden from a small bar.
+   * The staff, the circle and the history keep their own show prefs (one switch each,
    * wherever it is flipped); the other three are focus-only (focusHide). Being
    * in focus is not saved: every visit starts in the full Play view. */
   let playFocus = false;
@@ -237,6 +239,7 @@
       { label: "Pads & harp", part: hidePart("pads") },
       { label: "Notation", part: showPref("staffShow") },
       { label: "Pitch circle", part: showPref("circleShow") },
+      { label: "History", part: showPref("stripShow") },
       { label: "Rhythm", part: hidePart("rhythm") },
     ].forEach(({ label, part }) => {
       const b = document.createElement("button");
@@ -273,14 +276,20 @@
   Prefs.subscribe("focusHide", applyFocusHide);
   Prefs.subscribe("staffShow", () => focusSyncs.forEach(f => f()));
   Prefs.subscribe("circleShow", () => focusSyncs.forEach(f => f()));
+  Prefs.subscribe("stripShow", () => focusSyncs.forEach(f => f()));
 
   // The views that name the chord take it from the mirror's readout: the pitch circle (its
-  // name, and a ring on its root) and the staff (its roman numeral in the key).
-  function syncCircleChord() {
+  // name, and a ring on its root), the staff (its roman numeral in the key) and the chord
+  // history strip (which adds it, or replaces its newest entry when it is the same chord).
+  function syncReadoutViews() {
     if (!deviceMap || !deviceMap.readoutChord) return;
     const c = deviceMap.readoutChord();
     if (circleView) circleView.setChord(c ? { name: window.PitchCircle.plainChordName(c.html), rootPc: c.rootPc } : null);
-    if (staffView && staffView.setChord) staffView.setChord(c && c.rootPc != null ? c : null);
+    // the numeral is read against the key as it sounds: take the transpose off the sounding
+    // pitch classes and read them in the key as fingered (the strip does the same itself)
+    const unshift = pc => (pc == null ? null : (((pc - (c.keyShift || 0)) % 12) + 12) % 12);
+    if (staffView && staffView.setChord) staffView.setChord(c && c.rootPc != null ? { rootPc: unshift(c.rootPc), type: c.type, bassPc: unshift(c.bassPc) } : null);
+    if (stripView && c) stripView.push({ name: window.PitchCircle ? window.PitchCircle.plainChordName(c.html) : "", rootPc: c.rootPc, type: c.type, bassPc: c.bassPc, keyShift: c.keyShift });
   }
   let playRhythmRefresh = null; // repaint fn for the Play tab's own rhythm grid copy
   let playRhythmSetHead = null; // setPlayhead(step|null) for the Play rhythm grid (live sync)
@@ -488,7 +497,13 @@
         circleView.setDegrees(Prefs.get("circleDegrees"));
         circleView.setRootUp(Prefs.get("circleRootUp"));
         circleView.setOrder(Prefs.get("circleOrder"), true);
-        syncCircleChord();
+        syncReadoutViews();
+      }
+      // the chord history, under the staff and the circle
+      if (!stripView && window.ChordStrip) stripView = window.ChordStrip.create();
+      if (stripView) {
+        middleRoot.appendChild(stripView.el);
+        stripView.el.hidden = Prefs.get("stripShow") === "off";
       }
       syncStaffKey();
       if (staffView && staffView.fit && !staffView.el.hidden) staffView.fit();
@@ -767,6 +782,7 @@
     if (v !== "off" && staffView.fit) staffView.fit();
   });
   Prefs.subscribe("circleShow", v => { if (circleView) circleView.el.hidden = v === "off"; });
+  Prefs.subscribe("stripShow", v => { if (stripView) stripView.el.hidden = v === "off"; });
   Prefs.subscribe("circleOrder", v => { if (circleView) circleView.setOrder(v); });
   Prefs.subscribe("circleTrail", v => { if (circleView) circleView.setTrail(v); });
   Prefs.subscribe("circleDegrees", v => { if (circleView) circleView.setDegrees(v); });
@@ -3335,6 +3351,9 @@
     pop.appendChild(prefRow("Pitch circle", "Show a circle beside the staff with the twelve notes round it: the chord's notes join into a shape, the harp's ripple, and the chord's root is ringed.", [
       { label: "Show", value: "on" }, { label: "Hide", value: "off" },
     ], "circleShow"));
+    pop.appendChild(prefRow("Chord history", "Show the last chords played under the staff, each with its roman numeral in the key and whether it is home, motion or tension.", [
+      { label: "Show", value: "on" }, { label: "Hide", value: "off" },
+    ], "stripShow"));
     pop.appendChild(prefRow("Microtonal spelling", "How the just chords are named on the staff and in the readout, most of all in 19 and 31. The other chords always spell by degree. In 19 and 31, MPE output must be on for the staff to show the microtonal notation: plain MIDI arrives rounded to the nearest semitone.", [
       { label: "Degree", value: "degree", title: "Each tone keeps its degree's letter and takes whatever accidental lands it on the step that sounds: the harmonic seventh over C is a B, three-quarter-flat in 31 (default)" },
       { label: "Meantone", value: "meantone", title: "The Huygens-Fokker convention: 7 is ten fifths up the chain, so 7/4 is an augmented sixth (A#), 7/6 an augmented second (D#), 9/7 a diminished fourth (F-flat). 11 and 13 keep the degree spelling" },
@@ -7199,7 +7218,7 @@
     // the engine works out the chord after a short delay, so the staff re-places
     // its notes once the spelling is known rather than guessing at note-on
     // The circle takes its chord name and root from the same readout.
-    onLabels: () => { if (staffView) staffView.reflow(); syncCircleChord(); },
+    onLabels: () => { if (staffView) staffView.reflow(); syncReadoutViews(); },
     getPatch: () => patch,
     getHue: () => effectiveHue(),
     onChord: ev => window.Triggers.feedChord(ev),

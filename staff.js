@@ -173,18 +173,41 @@
     sus_fourth:[0,"sus4"], sus_second:[0,"sus2"], seventh_sus:[0,"7sus4"],
     major_ninth:[0,"maj9"], minor_ninth:[1,"9"], added_ninth:[0,"add9"], six_nine:[0,"6/9"],
   };
-  // a chord over a bass note takes figured bass, not a second numeral
-  const INVERSION = { 0:"", 4:"6", 3:"6", 7:"64", 10:"43", 11:"43" };
+  // the tones of each twelve-note chord type in semitones above the root, root, third,
+  // fifth, then seventh (or sixth, or ninth). Shared with the chord history strip.
+  const TONES = {
+    major: [0, 4, 7], minor: [0, 3, 7], seventh: [0, 4, 7, 10], maj_seventh: [0, 4, 7, 11],
+    min_seventh: [0, 3, 7, 10], dim: [0, 3, 6], aug: [0, 4, 8], maj_sixth: [0, 4, 7, 9],
+    min_sixth: [0, 3, 7, 9], full_dim: [0, 3, 6, 9], half_dim: [0, 3, 6, 10],
+    sus_fourth: [0, 5, 7], sus_second: [0, 2, 7], seventh_sus: [0, 5, 7, 10],
+    major_ninth: [0, 4, 7, 11, 2], minor_ninth: [0, 3, 7, 10, 2], added_ninth: [0, 4, 7, 2], six_nine: [0, 4, 7, 9, 2],
+  };
+  // A chord over one of its own tones takes figured bass, not a second numeral: third or
+  // fifth in the bass is 6 or 64 for a triad, 65 or 43 for a seventh chord, the seventh 42.
+  // Any other bass (a sixth, a ninth, a note not in the chord) is a slash and its degree.
+  const SEVENTHS = new Set(["seventh", "maj_seventh", "min_seventh", "half_dim", "full_dim", "seventh_sus", "major_ninth", "minor_ninth"]);
+  function figure(type, iv) {
+    const tones = TONES[type];
+    const at = tones ? tones.indexOf(iv) : -1;
+    if (at === 1) return SEVENTHS.has(type) ? "65" : "6";
+    if (at === 2) return SEVENTHS.has(type) ? "43" : "64";
+    if (at === 3 && SEVENTHS.has(type)) return "42";
+    return null;
+  }
 
   function roman(rootPc, type, key, bassPc) {
     const semi = (((rootPc - TONIC[key]) % 12) + 12) % 12;
     let num = DEGREE[semi] || ALTERED[semi] || "?";
     const q = QUALITY[type] || QUALITY.major;
     if (q[0]) num = num.replace(/(I|V)+$/, m => m.toLowerCase());
-    let out = num + q[1];
-    if (bassPc != null && bassPc !== rootPc) {
-      const fig = INVERSION[(((bassPc - rootPc) % 12) + 12) % 12];
-      out += fig ? fig : "/" + (DEGREE[(((bassPc - TONIC[key]) % 12) + 12) % 12] || "?");
+    const fig = bassPc != null && bassPc !== rootPc ? figure(type, (((bassPc - rootPc) % 12) + 12) % 12) : null;
+    // an inverted seventh's figure says it is a seventh chord (V42, vii°65): the 7 goes
+    let out = num + (fig && SEVENTHS.has(type) ? q[1].replace("7", "") : q[1]);
+    if (fig) out += fig;
+    else if (bassPc != null && bassPc !== rootPc) {
+      // a bass outside the key takes its altered degree (/♭V), as a root does
+      const bassSemi = (((bassPc - TONIC[key]) % 12) + 12) % 12;
+      out += "/" + (DEGREE[bassSemi] || ALTERED[bassSemi] || "?");
     }
     return out;
   }
@@ -534,5 +557,10 @@
     };
   }
 
-  window.Staff = { create };
+  // roman() and the key's tonic are shared with the chord history strip (chordstrip.js),
+  // so the app reads a chord against the key one way
+  window.Staff = {
+    create, roman, TONES,
+    tonicOf: key => TONIC[Math.max(0, Math.min(20, key | 0))],
+  };
 })(window);
