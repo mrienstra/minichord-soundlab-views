@@ -2136,8 +2136,10 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
    faint line from each note to the present. */
 .staff-col { transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
 .staff-col.is-past .staff-note, .staff-col.is-past .staff-ottava { opacity: 0.45; }
-.staff-hold { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; opacity: 0.3; }
+.staff-hold { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; opacity: 0.3; transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
 .staff-hold.is-rhythm { stroke: var(--rhythm-note, #c08a52); }
+.staff-hold.is-past { opacity: 0.16; }
+.staff-caesura { stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; }
 
 .staff-analysis {
   margin: 2px 0 0;
