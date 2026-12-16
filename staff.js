@@ -356,8 +356,10 @@
 
     /* ---- the score ---------------------------------------------------------
      * What has sounded reads left to right like a line of music, the present at its
-     * right end. A chord is one column, its voices stacked; each harp note is a column
-     * of its own, as it is plucked. The newest column sits at the right edge from the
+     * right end. A chord is one column, its voices stacked; a harp note is a column of
+     * its own, unless it carries on a strum: a string plucked within STRUM_GAP_MS of
+     * the last, the same way across the strings, joins its column, drawn as a rolled
+     * chord (the wavy line, its arrow the way the strum went). The newest column sits at the right edge from the
      * first note on, so the eye stays in one place; each new one moves the rest left,
      * and the oldest fade out at the key signature. What is sounding is drawn bright,
      * what has finished dimmed. Spacing is by event, not by clock: a column is as wide
@@ -395,15 +397,22 @@
     const FADE = 18;          // px over which a column fades as it nears the left edge
     const BREAK_MS = 1500;    // everything let go this long: the next note starts a new phrase
     const BREAK_W = 20;       // the caesura's column
-    const HARP_RING_MS = 1000;   // a harp note let go still rings about this long
+    const HARP_RING_MS = 1000;   // a harp note sent off at the lift still rings about this long
+    // A strum across the strings comes 4-40 ms a string when it's quick; slower, 40-130
+    // ms, it reads as a run of notes, and turning back takes 100 ms or more.
+    const STRUM_GAP_MS = 60;     // a pluck this soon after the last carries the strum on
+    const STRUM_SPAN_MS = 500;   // and no strum is longer than this
+    const ARP_W = 9;             // the rolled chord's wavy line, left of the accidentals
     let cols = [];
     let openChord = null;     // the chord column that is sounding now
     let offTimer = null;      // a voice let go: is the rest of the chord still held?
+    let pendingOff = null;    // ...and what to do once that's known
     let quietFrom = null;     // when the last sounding note was let go, while nothing sounds
+    let harpOffAtLift = () => false;   // the patch sends a harp note's off at the lift, not when it has rung out
 
     // the chord's or the harp's column that is sounding now: drawn bright, and spelled
     // as the speller reads it now (a past one keeps the spelling it had)
-    const isLive = c => (c.role === "chord" ? c === openChord : c.on);
+    const isLive = c => (c.role === "chord" ? c === openChord : c.role === "harp" && c.ringing.size > 0);
 
     // Which stave a note belongs on, and whether it needs an octave sign. This
     // is decided by pitch, not by whether it came from the chord or the harp:
@@ -422,13 +431,24 @@
       return { treble: false, shift: 14, mark: "15mb" };
     }
 
-    // Two notes a step apart cannot share a column; notation nudges the upper one
-    // right by a head width. Returns the x offset for each note of a stack.
-    function seconds(steps) {
-      const off = new Array(steps.length).fill(0);
-      for (let i = 1; i < steps.length; i++) {
-        if (steps[i] - steps[i - 1] === 1 && off[i - 1] === 0) off[i] = 9.2;
-      }
+    // Two heads a step apart (or on the same step, F and F#) cannot share an x; notation
+    // nudges the upper one right by a head width. Read where each is drawn, stave by
+    // stave: each head takes the leftmost x whose last head is two steps or more below
+    // it, so a second alternates and a cluster fans out. The x offset for each note.
+    function headOffsets(drawnAt) {
+      const off = new Array(drawnAt.length).fill(0);
+      [true, false].forEach(treble => {
+        const lastAt = [];   // per x, the step of the last head there
+        drawnAt.map((d, i) => i).filter(i => drawnAt[i].treble === treble)
+          .sort((a, b) => drawnAt[a].drawStep - drawnAt[b].drawStep)
+          .forEach(i => {
+            const st = drawnAt[i].drawStep;
+            let k = 0;
+            while (lastAt[k] != null && st - lastAt[k] < 2) k++;
+            lastAt[k] = st;
+            off[i] = k * 9.2;
+          });
+      });
       return off;
     }
 
@@ -463,12 +483,15 @@
       const altered = keyAltered(key);
       const live = isLive(col);
       const list = col.notes;
+      // what sounds is spelled as the speller reads it now; a harp column only while it
+      // is the newest, so a strum still ringing doesn't re-form once others follow it
+      const respell = live && (col.role === "chord" || col === cols[cols.length - 1]);
       const placed = list.map(m => {
-        if (live || !col.spell.has(m)) col.spell.set(m, speller(col.role, m));
+        if (respell || !col.spell.has(m)) col.spell.set(m, speller(col.role, m));
         return place(m, key, col.spell.get(m));
       });
       const isChord = col.role === "chord";
-      const nudge = isChord ? seconds(placed.map(p => p.step)) : placed.map(() => 0);
+      const rolled = !isChord && placed.length > 1;   // a strum
       // Accidentals sit in their own column to the LEFT of the whole stack, so a
       // note nudged right by a second cannot cover the one belonging to the note
       // below it. Two share a column only if their glyphs clear each other
@@ -496,6 +519,7 @@
           || (prior.has(letter) && prior.get(letter) !== drawn(p)) || clash.has(letter);
         return { drawStep, treble: a.treble, mark: a.mark, need, glyph: need ? accGlyphs(p.alt, p.heji) : null };
       });
+      const nudge = headOffsets(accAt);
       const accCol = new Array(placed.length).fill(0);
       const colW = [];   // each column's widest glyph, so the next sits clear of it
       const stacks = [];   // the accidentals in each column
@@ -520,7 +544,7 @@
       const ACC_GAP = 2;
       const colRight = (c, x) => { let r = x - 7; for (let k = 0; k < c; k++) r -= (colW[k] || 0) + ACC_GAP; return r; };
       const accReach = colW.length ? 7 + colW.reduce((sum, w) => sum + (w || 0) + ACC_GAP, 0) : 0;
-      const hx = Math.max(9, accReach + 1);   // a ledger line reaches 8 px left of its head
+      const hx = Math.max(9, accReach + 1) + (rolled ? ARP_W : 0);   // a ledger line reaches 8 px left of its head
       const kind = col.role === "harp" ? "is-harp" : col.rhythm ? "is-rhythm" : "is-chord";
       const kids = [];
       col.heads = [];
@@ -560,6 +584,18 @@
         const t = el("text", { class: "staff-ottava", x: hx - 8, y });
         t.textContent = mark; kids.push(t); col.marks[treble ? "t" : "b"] = t;
       });
+      // a strum: the wavy line of a rolled chord from its lowest note to its highest, left
+      // of the accidentals, its arrow the way the strum went
+      if (rolled) {
+        const ys = col.heads.map(h => h.y);
+        const top = Math.min(...ys) - 5, bottom = Math.max(...ys) + 5, x0 = 4;
+        let d = `M ${x0} ${bottom}`;
+        for (let y = bottom, i = 0; y > top; y -= 3, i++) d += ` L ${x0 + (i % 2 ? -1.8 : 1.8)} ${Math.max(top, y - 3)}`;
+        const up = col.dir >= 0, tip = up ? top - 4 : bottom + 4, base = up ? top + 1 : bottom - 1;
+        col.arrow = up ? "up" : "down";
+        kids.push(el("path", { class: "staff-arpeggio", d }));
+        kids.push(el("path", { class: "staff-arpeggio-tip", d: `M ${x0 - 3} ${base} L ${x0} ${tip} L ${x0 + 3} ${base} Z` }));
+      }
       col.g.replaceChildren(...kids);
       col.g.setAttribute("class", "staff-col " + (live ? "is-live" : "is-past"));
       col.width = hx + 5 + Math.max(0, ...nudge) + COL_GAP;
@@ -599,6 +635,9 @@
         if (c.goneAt != null && c !== openChord) fade = 0;
         else if (fade === 0 && c !== openChord) c.goneAt = t;
         c.fade = fade;
+        // the newest sits against the right edge, its heads still as it grows (a strum
+        // gaining strings, accidentals to its left): it doesn't glide, the rest do
+        c.g.style.transition = c === cols[cols.length - 1] ? "opacity 0.18s ease-out" : "";
         c.g.style.transform = `translate(${c.x}px, 0px)`;
         c.g.style.opacity = String(Math.round(fade * 100) / 100);
         // a run of columns an octave up (or down) is marked once, where it starts
@@ -669,6 +708,19 @@
       colLayer.appendChild(col.g);
     }
     const chordNow = () => [...sounding.chord.keys()].sort((a, b) => a - b);
+    // whether a pluck carries on the strum in the newest column: soon enough after the
+    // last, the same way across the strings, and a string it hasn't plucked yet
+    function strumGoesOn(col, midi, t) {
+      if (!col || col.role !== "harp" || col.notes.includes(midi)) return false;
+      if (t - col.lastAt > STRUM_GAP_MS || t - col.at > STRUM_SPAN_MS) return false;
+      const prev = col.order[col.order.length - 1], d = Math.sign(midi - prev);
+      if (col.order.length > 1 && d !== col.dir) return false;
+      // a strum up past C6 (or down past C2) goes on in a column of its own, under its
+      // octave sign: one column has one sign, and a note drawn an octave in would land
+      // on the one it is an octave from
+      const sign = m => assign(place(m, key, speller("harp", m)).step).mark || "";
+      return sign(midi) === sign(prev);
+    }
     function newChord(notes) {
       const was = openChord;
       openChord = null;
@@ -677,8 +729,15 @@
       openChord = cols[cols.length - 1];
       openChord.dirty = true;      // built while it was not yet open: spelled and drawn live
     }
-    function chordChanged(on) {
+    // decides a voice let go now: when SETTLE_MS is up, or sooner if the harp plays (the
+    // chord changed before that note, so its column goes before it)
+    function settleOff() {
       clearTimeout(offTimer); offTimer = null;
+      const f = pendingOff; pendingOff = null;
+      if (f) f();
+    }
+    function chordChanged(on) {
+      clearTimeout(offTimer); offTimer = null; pendingOff = null;
       const notes = chordNow();
       if (!notes.length) {   // all let go: the chord is over, its column keeps what it was
         if (openChord) { openChord.dirty = true; openChord = null; }
@@ -691,13 +750,13 @@
         else {
           // a voice let go with others held: it counts only if they stay. Inside SETTLE_MS
           // of the chord's first note what's held is this chord, after it a new one.
-          offTimer = setTimeout(() => {
-            offTimer = null;
+          pendingOff = () => {
             const now = chordNow();
             if (openChord !== col || !now.length || now.join() === col.notes.join()) return;
             if (landing) { col.notes = now; col.dirty = true; } else newChord(now);
             refresh();
-          }, SETTLE_MS);
+          };
+          offTimer = setTimeout(settleOff, SETTLE_MS);
         }
       }
       refresh();
@@ -707,6 +766,9 @@
       el: root,
       // whoever knows what is being played supplies (role, midi) -> {letter, alt}
       setSpeller(fn) { speller = typeof fn === "function" ? fn : (() => null); },
+      // whether the patch ends a harp note's MIDI at the finger's lift (the string rings on)
+      // rather than when it has rung out: asked when a harp note is let go
+      setHarpOffAtLift(fn) { harpOffAtLift = typeof fn === "function" ? fn : (() => false); },
       // re-spell what is sounding, for when the spelling has caught up
       reflow() { cols.forEach(c => { if (isLive(c)) c.dirty = true; }); refresh(); },
       // the chord port is carrying the device's rhythm engine rather than
@@ -737,7 +799,18 @@
         if (quiet && !chordIsRhythm && cols.length && cols[cols.length - 1].role !== "break") addCol({ role: "break", notes: [] });
         const bag = role === "harp" ? sounding.harp : sounding.chord;
         bag.set(midi, (bag.get(midi) || 0) + 1);
-        if (role === "harp") { addCol({ role: "harp", notes: [midi], on: true }); refresh(); }
+        if (role === "harp") {
+          if (pendingOff) settleOff();
+          const t = Date.now(), last = cols[cols.length - 1];
+          if (strumGoesOn(last, midi, t)) {
+            if (last.order.length === 1) last.dir = Math.sign(midi - last.order[0]);
+            last.order.push(midi); last.lastAt = t;
+            last.notes = [...last.notes, midi].sort((a, b) => a - b);
+            last.ringing.set(midi, (last.ringing.get(midi) || 0) + 1);
+            last.dirty = true;
+          } else addCol({ role: "harp", notes: [midi], order: [midi], at: t, lastAt: t, dir: 0, ringing: new Map([[midi, 1]]) });
+          refresh();
+        }
         else chordChanged(true);
       },
       noteOff(role, midi) {
@@ -746,19 +819,23 @@
         if (n > 0) bag.set(midi, n); else bag.delete(midi);
         // the silence starts once nothing sounds; a harp string is let go at the lift of
         // the finger but rings on, so after one the silence starts HARP_RING_MS later
-        if (quietFrom == null && !sounding.chord.size && !sounding.harp.size) quietFrom = Date.now() + (role === "harp" ? HARP_RING_MS : 0);
+        if (quietFrom == null && !sounding.chord.size && !sounding.harp.size) quietFrom = Date.now() + (role === "harp" && harpOffAtLift() ? HARP_RING_MS : 0);
         if (role === "harp") {
           // each note-off ends the oldest pluck of that string still sounding (a string
           // struck twice with no off between, as MPE can, is two plucks)
-          const c = cols.find(k => k.role === "harp" && k.on && k.notes[0] === midi);
-          if (c) { c.on = false; c.dirty = true; }
+          const c = cols.find(k => k.role === "harp" && k.ringing.has(midi));
+          if (c) {
+            const left = c.ringing.get(midi) - 1;
+            if (left > 0) c.ringing.set(midi, left); else c.ringing.delete(midi);
+            if (!c.ringing.size) c.dirty = true;   // now past
+          }
           refresh();
         } else chordChanged(false);
       },
       // nothing sounding, and no history
       clear() {
         sounding.chord.clear(); sounding.harp.clear();
-        clearTimeout(offTimer); offTimer = null;
+        clearTimeout(offTimer); offTimer = null; pendingOff = null;
         quietFrom = null;
         cols.forEach(c => c.g.remove());
         cols = []; openChord = null;
@@ -775,6 +852,8 @@
       _state() {
         return cols.map(c => ({ id: c.id, role: c.role, notes: c.notes.slice(), live: isLive(c), x: c.x, width: c.width,
           opacity: +c.g.style.opacity, rhythm: !!c.rhythm, cls: c.g.getAttribute("class"),
+          rolled: Array.from(c.g.childNodes).some(k => k.getAttribute("class") === "staff-arpeggio"), arrow: c.arrow || null, glides: !c.g.style.transition,
+          heads: (c.heads || []).map(h => [Math.round(h.x * 10) / 10, h.y]),
           signed: (c.heads || []).map((h, i) => c.g.childNodes[i] && Array.from(c.g.childNodes[i].childNodes).some(k => k.getAttribute("class") === "staff-acc") ? 1 : 0).join(""),
           octave: c.marks.t ? c.marks.t.getAttribute("visibility") : null }));
       },
@@ -782,7 +861,7 @@
       _holds(past) { return Array.from(holdLayer.childNodes).filter(l => /is-past/.test(l.getAttribute("class")) === !!past).length; },
       _holdEnds() { return Array.from(holdLayer.childNodes).map(l => +l.getAttribute("data-x2")); },
       _holdStarts() { return Array.from(holdLayer.childNodes).map(l => +l.getAttribute("data-x1")); },
-      _geometry: { WIDTH, RIGHT_PAD, contentLeft: () => contentLeft, SETTLE_MS, GONE_MS, BREAK_MS, HARP_RING_MS },
+      _geometry: { WIDTH, RIGHT_PAD, contentLeft: () => contentLeft, SETTLE_MS, GONE_MS, BREAK_MS, HARP_RING_MS, STRUM_GAP_MS, STRUM_SPAN_MS },
       _internals: { place, roman, keyAltered, KEY_SIG },
     };
   }

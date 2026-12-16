@@ -5,13 +5,16 @@
  * change inside SETTLE_MS of its first note; a change later (F held, then F/C) is a
  * new column, the old one past. Letting a chord go a voice at a time adds nothing;
  * a voice let go with the rest still held is a new column only once they have
- * stayed. Each harp note is a column, live until let go. A held chord draws a line
+ * stayed. A harp note is a column, live until let go; plucks within STRUM_GAP_MS one way
+ * across the strings stack into one, a rolled chord, until a string repeats, the way
+ * turns, STRUM_SPAN_MS passes or the octave sign changes; no two heads in a column meet.
+ * A held chord draws a line
  * from each sounding note to the present; let go, its lines stay, dimmed, to the
  * last harp note over it, while that note is on the staff. The newest column sits
  * at the right edge from the first note and the oldest fade and go; a chord still
  * held, pushed past the edge, waits there whole while the rest fade behind it, and
- * let go, fades there. A silence of BREAK_MS (after a harp note, HARP_RING_MS more)
- * puts a break before the next note. A note whose letter was drawn otherwise
+ * let go, fades there. A silence of BREAK_MS (after a harp note whose off came at the
+ * finger's lift, HARP_RING_MS more) puts a break before the next note. A note whose letter was drawn otherwise
  * earlier in the phrase, on the staff, is signed, and stays as first drawn. The
  * rhythm engine's chords keep their colour; clear() empties the score; a key
  * change keeps it.
@@ -267,7 +270,7 @@ const fail = msg => { failures++; if (failures <= 40) console.log("  " + msg); }
   harp(66); harp(65);
   if (sg() !== "1") fail(`in C, F after F# is signed natural: ${sg()}`);
   harp(65); if (sg() !== "0") fail(`in C, F after F natural needs nothing: ${sg()}`);
-  harp(66); harp(65, G.BREAK_MS + G.HARP_RING_MS + 10);
+  harp(66); harp(65, G.BREAK_MS + 10);
   if (st().slice(-2)[0].role !== "break" || sg() !== "0") fail(`after a break, F is plain again: ${brief()} ${sg()}`);
   chordOn([62, 65, 66]); advance(10);
   if (sg() !== "011") fail(`F and F# in one chord are both signed: ${sg()}`);
@@ -345,6 +348,80 @@ const fail = msg => { failures++; if (failures <= 40) console.log("  " + msg); }
   if (sg() !== "1") fail(`F# after a chord with F and F# is signed: ${sg()}`);
   s.setKey(0);
 
+  // strums: plucks within STRUM_GAP_MS of each other, one way across the strings, are one
+  // column, a rolled chord, its arrow the way it went
+  s.clear(); advance(G.BREAK_MS * 2);
+  const strum = (notes, gap) => notes.forEach((n, i) => { if (i) advance(gap); s.noteOn("harp", n); });
+  const harpOff = notes => notes.forEach(n => s.noteOff("harp", n));
+  strum([60, 64, 67, 72, 76, 79], 15);
+  {
+    const k = st().slice(-1)[0];
+    if (st().length !== 1 || k.notes.join(".") !== "60.64.67.72.76.79" || !k.live || !k.rolled || k.arrow !== "up") fail(`a quick strum up is one live rolled column: ${JSON.stringify(k)}`);
+  }
+  advance(30); harpOff([60, 64, 67]);
+  if (!st().slice(-1)[0].live) fail("a strum stays live while any of its strings rings");
+  harpOff([72, 76, 79]);
+  if (st().slice(-1)[0].live) fail("let go, the strum is past");
+  advance(300); strum([79, 76, 72, 67], 20);
+  if (brief().split(" ").length !== 2 || st().slice(-1)[0].arrow !== "down") fail(`a strum down, its own column, arrow down: ${brief()}`);
+  // turning back is a new strum, even at once
+  advance(20); strum([69, 74], 20);
+  if (!brief().endsWith("h:67.72.76.79* h:69.74*")) fail(`down then straight back up is two strums: ${brief()}`);
+  harpOff([79, 76, 72, 67, 69, 74]);
+  // a string plucked again is a new column; so is a pluck after STRUM_GAP_MS
+  advance(300); strum([60, 64, 64], 15);
+  if (!brief().endsWith("h:60.64* h:64*")) fail(`a string again starts a new column: ${brief()}`);
+  advance(G.STRUM_GAP_MS + 5); s.noteOn("harp", 67);
+  if (!brief().endsWith("h:64* h:67*")) fail(`a pluck after STRUM_GAP_MS is its own column: ${brief()}`);
+  harpOff([60, 64, 64, 67]);
+  // a slow, steady strum is cut at STRUM_SPAN_MS
+  advance(300);
+  const slow = []; for (let n = 48; slow.length * 55 <= G.STRUM_SPAN_MS + 60; n += 2) slow.push(n);
+  strum(slow, 55);
+  if (st().slice(-2)[0].notes.length + st().slice(-1)[0].notes.length !== slow.length || st().slice(-2)[0].role !== "harp" || st().slice(-2)[0].notes.length < 3) fail(`a strum longer than STRUM_SPAN_MS goes on in a new column: ${brief()}`);
+  harpOff(slow);
+  // a chord changed between plucks ends the strum
+  advance(300); chordOn([60, 64, 67]); advance(100);
+  strum([72, 76], 15); s.noteOff("chord", 60); s.noteOn("chord", 59); advance(15); s.noteOn("harp", 79);
+  if (!brief().endsWith("h:72.76* c:59.64.67* h:79*")) fail(`a chord between plucks ends the strum: ${brief()}`);
+  harpOff([72, 76, 79]); chordOff([59, 64, 67]);
+  // a full sweep up four octaves: under C6 one column, above it another, under 8va; no
+  // head lands on another
+  const meet = k => k.heads.some((a, i) => k.heads.some((b, j) => j > i && Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 8));
+  advance(300);
+  const sweep = [48, 52, 55, 60, 64, 67, 72, 76, 79, 84, 88, 91];
+  strum(sweep, 12);
+  {
+    const two = st().slice(-2);
+    if (two.map(k => k.notes.join(".")).join(" ") !== "48.52.55.60.64.67.72.76.79.84 88.91" || two[1].octave !== "visible" || two[0].octave !== null) fail(`a sweep past C6 goes on under its own 8va: ${brief()} ${two.map(k => k.octave)}`);
+    if (two.some(meet)) fail(`no head of the sweep lands on another: ${JSON.stringify(two.map(k => k.heads))}`);
+  }
+  harpOff(sweep);
+  // E F F# G strummed: F and F# on one line, a second either side: four heads apart
+  advance(300); strum([64, 65, 66, 67], 12);
+  if (meet(st().slice(-1)[0]) || st().slice(-1)[0].notes.length !== 4) fail(`E F F# G: no two heads meet: ${JSON.stringify(st().slice(-1)[0].heads)}`);
+  harpOff([64, 65, 66, 67]);
+  // a ringing strum isn't re-spelled once another column follows it
+  advance(300);
+  let flat = false;
+  s.setSpeller((role, m) => (role === "harp" && m === 63 ? (flat ? { letter: 2, alt: -1 } : { letter: 1, alt: 1 }) : null));
+  strum([60, 63, 67], 12); advance(300); s.noteOn("harp", 72);
+  const ringBefore = JSON.stringify(st().slice(-2)[0].heads);
+  flat = true; s.reflow();
+  if (JSON.stringify(st().slice(-2)[0].heads) !== ringBefore) fail(`a strum still ringing, no longer the newest, keeps its spelling: ${ringBefore} became ${JSON.stringify(st().slice(-2)[0].heads)}`);
+  harpOff([60, 63, 67, 72]); s.setSpeller(() => null);
+  // a chord voice let go just before a strum: the chord's change goes before the strum
+  advance(300); chordOn([60, 64, 67, 72]); advance(300);
+  s.noteOff("chord", 72); advance(30); strum([76, 79, 84], 12);
+  advance(S * 2);
+  if (!brief().endsWith("c:60.64.67.72 c:60.64.67* h:76.79.84*")) fail(`a voice let go before a strum changes the chord before it: ${brief()}`);
+  harpOff([76, 79, 84]); chordOff([60, 64, 67]);
+  // a single pluck is no rolled chord
+  advance(300); s.noteOn("harp", 72);
+  if (st().slice(-1)[0].rolled) fail("one pluck draws no wavy line");
+  if (st().slice(-1)[0].glides || !st().slice(-2)[0].glides) fail(`the newest column doesn't glide (it grows in place), the rest do: ${JSON.stringify(st().map(c => c.glides))}`);
+  s.noteOff("harp", 72);
+
   // the silence is counted from when everything was let go, not from a stray note-off
   s.clear(); advance(100);
   chordOn([60, 64, 67]); advance(100); chordOff([60, 64, 67]); advance(1400);
@@ -352,16 +429,22 @@ const fail = msg => { failures++; if (failures <= 40) console.log("  " + msg); }
   s.noteOn("chord", 60);
   if (brief() !== "c:60.64.67 b: c:60*") fail(`a stray note-off doesn't restart the silence: ${brief()}`);
   s.noteOff("chord", 60);
-  // a harp note rings on after its note-off: no break until it has rung out
+  // a harp note's off comes when it has rung out (the firmware's default): silence from there
   s.clear(); advance(100);
   harp(72); harp(74, G.BREAK_MS + 10);
-  if (brief() !== "h:72 h:74") fail(`a slow harp melody has no breaks: ${brief()}`);
+  if (brief() !== "h:72 b: h:74") fail(`a harp note rung out, then BREAK_MS of silence, is a break: ${brief()}`);
+  // sent at the finger's lift instead (patch 215), the string rings on: HARP_RING_MS more
+  s.setHarpOffAtLift(() => true);
+  s.clear(); advance(100);
+  harp(72); harp(74, G.BREAK_MS + 10);
+  if (brief() !== "h:72 h:74") fail(`off at the lift, a slow harp melody has no breaks: ${brief()}`);
   harp(76, G.BREAK_MS + G.HARP_RING_MS + 10);
-  if (brief() !== "h:72 h:74 b: h:76") fail(`a harp note rung out, then silence, is a break: ${brief()}`);
+  if (brief() !== "h:72 h:74 b: h:76") fail(`off at the lift, a note rung out and then silence is a break: ${brief()}`);
+  s.setHarpOffAtLift(null);
 }
 
 /* ---- capture replays ------------------------------------------------------- */
-const files = fs.readdirSync(__dirname).filter(f => /^neonpad-capture\d*\.json$/.test(f)).sort();
+const files = fs.readdirSync(__dirname).filter(f => /^(neonpad|harp)-capture[\w-]*\.json$/.test(f)).sort();
 for (const file of files) {
   clock = 0; timers = [];
   const cap = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
@@ -384,6 +467,14 @@ for (const file of files) {
     if (st.length && st[0].role === "break" && st.length < 3) { bad++; fail(`${file} at ${when} ms: a break first`); }
     if (st.some((c, i) => i && c.role === "break" && st[i - 1].role === "break")) { bad++; fail(`${file} at ${when} ms: two breaks in a row`); }
     breaks = Math.max(breaks, st.filter(c => c.role === "break").length);
+    // no two heads of a column meet
+    const meets = st.find(c => (c.heads || []).some((a, i) => c.heads.some((b, j) => j > i && Math.abs(a[0] - b[0]) < 1 && Math.abs(a[1] - b[1]) < 8)));
+    if (meets) { bad++; fail(`${file} at ${when} ms: two heads meet in column ${meets.id} (${meets.notes}): ${JSON.stringify(meets.heads)}`); }
+    // what can be seen doesn't overlap
+    const seen = st.filter(c => c.opacity > 0);
+    for (let i = 1; i < seen.length; i++) {
+      if (seen[i - 1].x + seen[i - 1].width > seen[i].x + 0.01) { bad++; fail(`${file} at ${when} ms: columns ${seen[i - 1].id} and ${seen[i].id} overlap (${seen[i - 1].x}+${seen[i - 1].width} > ${seen[i].x})`); break; }
+    }
     const open = st.find(c => c.role === "chord" && c.live);
     const notes = [...sounding.keys()].sort((a, b) => a - b).join(".");
     if (!notes && open) { bad++; fail(`${file} at ${when} ms: nothing sounding, a chord column live`); }

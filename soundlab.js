@@ -196,6 +196,14 @@
   // The pitch circle labels its resting dots by the same key, so it rides along.
   const syncStaffKey = () => {
     if (staffView) staffView.setKey(patch[35] || 0);
+    // whether the device ends a harp note's MIDI at the finger's lift (the string rings on):
+    // always before firmware 22, after it as the preset's setting 215 says (from the last
+    // full dump: Sound Lab doesn't edit it). Not known yet, take the lift, the safer guess.
+    if (staffView && staffView.setHarpOffAtLift) staffView.setHarpOffAtLift(() => {
+      if (deviceFirmware == null || deviceFirmware < 22) return true;
+      const prm = lastDeviceData && lastDeviceData.parameters;
+      return !!(prm && prm[215]);
+    });
     eachPitchView(cv => cv.setKey(patch[35] || 0));
     if (tonnetzView) tonnetzView.setTranspose(patch[30] || 0);   // where the key sounds, before a chord says
     if (stripView) stripView.setKey(patch[35] || 0);

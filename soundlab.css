@@ -2135,10 +2135,14 @@ body.controls-large .dm-harp.dm-harp-plate .dm-string { font-size: 0.76rem; min-
    fades out at the left edge. What has finished sounding is dimmed; a held chord draws a
    faint line from each note to the present. */
 .staff-col { transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
+.staff-note, .staff-ottava, .staff-arpeggio, .staff-arpeggio-tip { transition: opacity 0.18s ease-out; }
 .staff-col.is-past .staff-note, .staff-col.is-past .staff-ottava { opacity: 0.45; }
 .staff-hold { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; opacity: 0.3; transition: transform 0.18s ease-out, opacity 0.18s ease-out; }
 .staff-hold.is-rhythm { stroke: var(--rhythm-note, #c08a52); }
 .staff-hold.is-past { opacity: 0.16; }
+.staff-arpeggio { fill: none; stroke: var(--harp-note, #4ea8de); stroke-width: 1.2; stroke-linejoin: round; }
+.staff-arpeggio-tip { fill: var(--harp-note, #4ea8de); }
+.staff-col.is-past .staff-arpeggio, .staff-col.is-past .staff-arpeggio-tip { opacity: 0.45; }
 .staff-caesura { stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; }
 
 .staff-analysis {
